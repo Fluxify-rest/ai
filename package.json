@@ -1,6 +1,6 @@
 {
 	"name": "@fluxify/ai",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Official AI agent blocks for Fluxify",
 	"type": "module",
 	"fluxify": {
