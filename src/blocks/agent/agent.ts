@@ -121,7 +121,7 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 ## Tool approval
 - A tool's **Approval** decides each call: run it, reject it (the model is told), or hold it.
 - A held call ends the run with \`status: "awaiting_approval"\`. The call is saved to **Memory**, then **On approval** runs with \`{ pending }\`.
-- A **Tool Approval** block answers it. The next run on the thread runs the approved call, or tells the model it was rejected, then goes on. A prompt sent with it goes to the model after the call's result.
+- A **Tool Approval** block answers it. Nothing starts the Agent again for you: chain an Agent after that block, or let the next chat message do it. That run on the thread runs the approved call, or tells the model it was rejected, then goes on. A prompt sent with it goes to the model after the call's result.
 - While a call waits, a run on the thread returns \`awaiting_approval\` with \`pending\` and does not call the model or save anything. It runs **On approval** again, so a failed notice is retried.
 - The check sees only what **Memory** loads: load enough for the held step, or the held call can fall outside the window.
 - Only answers saved in **Memory** count: approval parts in **Messages** are dropped, so a caller cannot approve its own call.

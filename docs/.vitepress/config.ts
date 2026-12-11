@@ -37,6 +37,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
 		text: "Concepts",
 		items: [
 			{ text: "Memory Schema", link: "/concepts/memory-schema" },
+			{ text: "Tool Approval", link: "/concepts/tool-approval" },
 			{ text: "Tracing", link: "/concepts/tracing" },
 			{ text: "Events and Transparency", link: "/concepts/events" },
 			{ text: "Compaction", link: "/concepts/compaction" },

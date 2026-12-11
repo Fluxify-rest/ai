@@ -67,12 +67,14 @@ The first run answers with:
 - The approval must be waiting in the thread: an unknown id, or one already answered, fails the block and saves nothing.
 - It looks for the approval in the thread's last 100 messages.
 - When two decisions for one approval are saved at once, the first one counts.
-- It only saves the decision, as a `tool-approval-response` message. The call runs, or is rejected, on the next Agent run on the thread, with the same tools and Memory. A prompt sent on that run goes to the model after the call's result.
+- It only saves the decision, as a `tool-approval-response` message, and does not start the Agent: chain an Agent after it, or let the next chat message resume the thread. The call runs, or is rejected, on the next Agent run on the thread, with the same tools and Memory. A prompt sent on that run goes to the model after the call's result.
 - The Agent waits until every call it held is answered. Until then each run returns `awaiting_approval` without calling the model.
 - The Agent only trusts answers it loads from Memory: approval parts a caller sends in **Messages** are dropped.
 - The tool's `execute_tool` step records the decision and the reason. See [Tracing](/concepts/tracing#execute-tool-name).
 
 ## Related blocks
+
+The [Tool Approval walkthrough](/concepts/tool-approval) covers the whole setup: what the thread stores, the chat and approve routes, resuming, and telling the UI.
 
 - [Agent](/blocks/agent#tool-approval): holds the call and resumes it.
 - [Tool](/blocks/tool) and [MCP Tools](/blocks/mcp-tools): their **Approval** decides which calls are held.
