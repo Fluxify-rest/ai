@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { fakeSse, runBlock } from "@fluxify/sdk/testing";
 import type { MemoryRequest } from "../../lib/memory";
 import type { AgentTool } from "../../lib/tools";
-import { aiIntegration, answer, callTools, scriptedModel } from "../../test-helpers";
+import { aiIntegration, aiModels, answer, callTools, httpError, scriptedModel } from "../../test-helpers";
 import toolBlock from "../tools/tool";
 import agent from "./agent";
 
@@ -417,4 +417,56 @@ it("stops streaming when the client leaves", async () => {
 	expect(r.error?.message).toBe("SSE stream closed");
 	// the model is handed the aborted signal, so a real provider stops at once
 	expect(model.doStreamCalls.at(-1)!.abortSignal?.aborted).toBe(true);
+});
+
+it("fails over per step and stays on the fallback for the rest of the run", async () => {
+	const primary = scriptedModel(httpError(503));
+	const backup = scriptedModel(callTools(["t", {}]), answer("done"));
+	const r = await runBlock(agent, {
+		params: { llm: "ai1", prompt: "x", fallbackModels: ["b"], retries: 0 },
+		handles: { tools: [branch("t", async () => "r1")] },
+		ctx: { integrations: { ai1: aiModels({ "": primary, b: backup }) } },
+	});
+	expect(r.error).toBeUndefined();
+	expect(r.output).toMatchObject({ text: "done", model: { index: 1 } });
+	// the primary was tried once: step 2 went straight to the fallback, with the conversation so far
+	expect(primary.doGenerateCalls).toHaveLength(1);
+	expect(backup.doGenerateCalls).toHaveLength(2);
+	expect(backup.doGenerateCalls[1]!.prompt.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+	const chats = r.spans.filter((s) => s.name.startsWith("chat"));
+	expect(chats.map((s) => s.attributes?.["fluxify.ai.fallback.index"])).toEqual([undefined, 1, 1]);
+	expect(chats[2]!.attributes).toMatchObject({ "fluxify.ai.fallback.error": "http 503" });
+});
+
+it("fails over in a later step, keeping the steps before it", async () => {
+	const primary = scriptedModel(callTools(["t", {}]), httpError(500));
+	const backup = scriptedModel(answer("done"));
+	const r = await runBlock(agent, {
+		params: { llm: "ai1", prompt: "x", fallbackModels: ["b"], retries: 0 },
+		handles: { tools: [branch("t", async () => "r1")] },
+		ctx: { integrations: { ai1: aiModels({ "": primary, b: backup }) } },
+	});
+	expect(r.output).toMatchObject({ text: "done", model: { index: 1 } });
+	expect(backup.doGenerateCalls[0]!.prompt.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+});
+
+it("does not fail over on a 400 or an abort", async () => {
+	const bad = scriptedModel(httpError(400));
+	const backup = scriptedModel(answer("never"));
+	const r = await runBlock(agent, {
+		params: { llm: "ai1", prompt: "x", fallbackModels: ["b"], retries: 0 },
+		ctx: { integrations: { ai1: aiModels({ "": bad, b: backup }) } },
+	});
+	expect(r.error?.message).toBe("http 400");
+	const controller = new AbortController();
+	const aborted = scriptedModel(() => {
+		controller.abort();
+		throw new Error("closed");
+	});
+	const r2 = await runBlock(agent, {
+		params: { llm: "ai1", prompt: "x", fallbackModels: ["b"], retries: 0 },
+		ctx: { integrations: { ai1: aiModels({ "": aborted, b: backup }) }, vars: { abortSignal: controller.signal } as never },
+	});
+	expect(r2.handle).toBe("failure");
+	expect(backup.doGenerateCalls).toHaveLength(0);
 });

@@ -62,6 +62,7 @@ export function tracedModel(
 	ctx: BlockContext,
 	model: LanguageModelV4,
 	record: boolean,
+	extra: Attrs = {},
 ): LanguageModelV4 {
 	const name = `chat ${model.modelId}`;
 	const middleware: LanguageModelMiddleware = {
@@ -73,7 +74,7 @@ export function tracedModel(
 					span.setAttributes(clean(responseAttributes(r, r.content, record)));
 					return r;
 				},
-				{ attributes: clean(requestAttributes(model, params, record)) },
+				{ attributes: clean({ ...requestAttributes(model, params, record), ...extra }) },
 			),
 		wrapStream: ({ doStream, params }) =>
 			new Promise((resolve, reject) => {
@@ -108,7 +109,7 @@ export function tracedModel(
 								resolve({ ...result, stream });
 							});
 						},
-						{ attributes: clean(requestAttributes(model, params, record)) },
+						{ attributes: clean({ ...requestAttributes(model, params, record), ...extra }) },
 					)
 					// before the stream opened this rejects the call; after, the stream itself carries the error
 					.catch(reject);

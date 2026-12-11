@@ -1,5 +1,8 @@
+import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { type BlockContext, type ParamValues, param } from "@fluxify/sdk/blocks";
 import {
+	AISDKError,
+	APICallError,
 	generateText,
 	type ModelMessage,
 	Output,
@@ -42,6 +45,13 @@ export const modelParams = {
 	topP: param.number({ label: "Top P", min: 0, max: 1, tab: "Settings" }),
 	stop: param.array({ label: "Stop sequences", of: "stop sequence", tab: "Settings" }),
 	seed: param.number({ label: "Seed", integer: true, tab: "Settings" }),
+	fallbackModels: param.array({
+		label: "Fallback models",
+		description:
+			'Tried in order when the model fails with a provider error, 429, 5xx or timeout. Each is a model id of the same integration, or { "llm": integration id, "model": model id }',
+		of: "model",
+		tab: "Settings",
+	}),
 	retries: param.number({
 		label: "Retries",
 		description:
@@ -88,19 +98,95 @@ type Extra = {
 const runSignal = (ctx: BlockContext) =>
 	ctx.signal ?? (ctx.vars as { abortSignal?: AbortSignal }).abortSignal;
 
+/** whether the next model should try after `error`: provider trouble yes; an abort, a 4xx other than 429 or an SDK validation error no */
+export function shouldFailOver(error: unknown, signal?: AbortSignal): boolean {
+	if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) return false;
+	if (APICallError.isInstance(error)) {
+		const s = error.statusCode;
+		return s === undefined || s === 408 || s === 429 || s >= 500;
+	}
+	return !AISDKError.isInstance(error);
+}
+
+/**
+ * The primary model followed by the fallbacks as one model. A call that fails
+ * over moves to the next model with the same prompt (so a tool loop keeps its
+ * conversation) and later calls start from the model that worked.
+ * ponytail: a stream that fails after it opened is not retried on the next model
+ */
+function failoverModel(ctx: BlockContext, p: ModelValues, models: LanguageModelV4[]) {
+	let at = 0;
+	const causes: string[] = [];
+	const attempt = async <T>(
+		signal: AbortSignal | undefined,
+		call: (m: LanguageModelV4) => PromiseLike<T>,
+	) => {
+		for (let i = at; ; i++) {
+			const extra = i
+				? { "fluxify.ai.fallback.index": i, "fluxify.ai.fallback.error": causes[i] }
+				: {};
+			try {
+				const r = await call(
+					tracedModel(ctx, models[i] as LanguageModelV4, p.recordContent, extra),
+				);
+				at = i;
+				return r;
+			} catch (error) {
+				if (i === models.length - 1 || !shouldFailOver(error, signal)) throw error;
+				causes[i + 1] = errorMessage(error);
+			}
+		}
+	};
+	const model: LanguageModelV4 = {
+		specificationVersion: "v4",
+		get provider() {
+			return (models[at] as LanguageModelV4).provider;
+		},
+		get modelId() {
+			return (models[at] as LanguageModelV4).modelId;
+		},
+		supportedUrls: (models[0] as LanguageModelV4).supportedUrls,
+		doGenerate: (o) => attempt(o.abortSignal, (m) => m.doGenerate(o)),
+		doStream: (o) => attempt(o.abortSignal, (m) => m.doStream(o)),
+	};
+	/** the model that answered; `index` 0 is the primary */
+	const used = () => ({ provider: model.provider, modelId: model.modelId, index: at });
+	return { model, used };
+}
+
+/** the models a run may use: the integration's, then each fallback (a model id of it, or `{ llm, model }`) */
+async function resolveModels(ctx: BlockContext, p: ModelValues) {
+	const ai = await ctx.integrations.get<"ai">(p.llm);
+	const models = [ai.languageModel(p.model || undefined)];
+	for (const f of (p.fallbackModels ?? []) as unknown[]) {
+		const entry = typeof f === "string" ? { model: f } : f;
+		const { llm, model } = (entry && typeof entry === "object" ? entry : { llm: entry }) as {
+			llm?: unknown;
+			model?: unknown;
+		};
+		if ((llm !== undefined && typeof llm !== "string") || typeof (model ?? "") !== "string")
+			throw new Error(
+				'a fallback model is a model id, or { "llm": integration id, "model": model id }',
+			);
+		const client = llm ? await ctx.integrations.get<"ai">(llm as typeof p.llm) : ai;
+		models.push(client.languageModel((model as string | undefined) || undefined));
+	}
+	return models;
+}
+
 /**
  * One generation (one model call, or a tool loop when `tools` are given):
  * streamed to the SSE handle when one is set, traced per model call.
  */
 export async function callModel(ctx: BlockContext, p: ModelValues, extra: Extra) {
 	if (!extra.messages.length) throw new Error("set a prompt or messages");
-	const ai = await ctx.integrations.get<"ai">(p.llm);
+	const { model, used } = failoverModel(ctx, p, await resolveModels(ctx, p));
 	const signals = [runSignal(ctx), p.sse ? ctx.sse.signal(p.sse) : undefined, extra.signal].filter(
 		(s): s is AbortSignal => !!s,
 	);
 	const abortSignal = signals.length ? AbortSignal.any(signals) : undefined;
 	const options = {
-		model: tracedModel(ctx, ai.languageModel(p.model || undefined), p.recordContent),
+		model,
 		instructions: p.system || undefined,
 		messages: extra.messages,
 		tools: extra.tools,
@@ -132,6 +218,7 @@ export async function callModel(ctx: BlockContext, p: ModelValues, extra: Extra)
 			usage: r.totalUsage,
 			finishReason: r.finishReason,
 			messages: r.responseMessages,
+			model: used(),
 		};
 	}
 	const r = streamText({ ...options, onError: () => {} });
@@ -144,6 +231,7 @@ export async function callModel(ctx: BlockContext, p: ModelValues, extra: Extra)
 		usage: await r.totalUsage,
 		finishReason: await r.finishReason,
 		messages: await r.responseMessages,
+		model: used(),
 	};
 }
 

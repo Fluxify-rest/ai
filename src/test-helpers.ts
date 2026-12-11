@@ -1,6 +1,6 @@
 // Fakes shared by the block tests. Not shipped: only src/index.ts and what it imports are built.
 import type { LanguageModelV4GenerateResult, LanguageModelV4StreamPart } from "@ai-sdk/provider";
-import { simulateReadableStream } from "ai";
+import { APICallError, simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 
 const usage = (input: number, output: number) => ({
@@ -84,3 +84,19 @@ export function aiIntegration(model: MockLanguageModelV4) {
 		},
 	};
 }
+
+/** an `ai` integration fake that hands out the model of the id asked for (the primary: `""`) */
+export const aiModels = (models: Record<string, MockLanguageModelV4>) => ({
+	kind: "ai",
+	client: { languageModel: (id?: string) => models[id ?? ""] },
+});
+
+/** a model turn that fails like a provider does, with an HTTP status */
+export const httpError = (statusCode: number) => () => {
+	throw new APICallError({
+		message: `http ${statusCode}`,
+		url: "https://api.test",
+		requestBodyValues: {},
+		statusCode,
+	});
+};

@@ -80,7 +80,7 @@ Everything **LLM Call** takes (AI integration, Model, System prompt, Prompt, Mes
 ## Outputs
 | Handle | When | Output |
 | :--- | :--- | :--- |
-| \`success\` | The run finished | \`{ status, text, object, steps, usage, finishReason, response: { messages } }\` |
+| \`success\` | The run finished | \`{ status, text, object, steps, usage, finishReason, model, response: { messages } }\` |
 | \`success\` | A tool call waits for approval | The same, with \`status: "awaiting_approval"\` and \`pending\` |
 | \`failure\` | The model, the memory chain or the On step or On approval chain failed, or the run was stopped | The error message |
 | **Tools**, **Memory**, **On step**, **On approval**, **Compaction** | See How it behaves | |
@@ -88,6 +88,7 @@ Everything **LLM Call** takes (AI integration, Model, System prompt, Prompt, Mes
 - \`status\` is \`done\`, or \`awaiting_approval\` when a call is held. \`pending\` lists the held calls: \`{ approvalId, toolCallId, toolName, input }\`.
 - \`steps\` lists every step: \`{ stepNumber, text, toolCalls, toolResults, toolErrors, finishReason, usage }\`, plus \`compactions\` when a compaction ran before it.
 - \`usage\` adds up the tokens of all steps.
+- With **Fallback models**, a step that fails moves to the next model with the conversation so far, and the rest of the run stays on the model that worked. \`model\` is the one that answered last.
 - \`object\` is only there with object output.
 
 ## Example
@@ -366,10 +367,8 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 				if (stepError) throw stepError;
 				span.setAttributes({
 					...runAttributes(r),
-					...(r.steps[0] && {
-						"gen_ai.provider.name": r.steps[0].model.provider,
-						"gen_ai.request.model": r.steps[0].model.modelId,
-					}),
+					"gen_ai.provider.name": r.model.provider,
+					"gen_ai.request.model": r.model.modelId,
 				});
 				return r;
 			},
@@ -399,6 +398,7 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 				text: r.text,
 				...(p.outputMode === "object" && { object: r.object }),
 				...run,
+				model: r.model,
 				response: { messages: r.messages },
 			},
 			handle: "success",
