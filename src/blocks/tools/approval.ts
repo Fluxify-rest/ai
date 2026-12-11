@@ -22,7 +22,7 @@ export default block({
 | Database | Yes | | The database of the Agent's **Memory** block |
 | Table prefix | No | \`ai_\` | The Memory block's table prefix |
 | Thread id | Yes | | The thread the Agent held the call in |
-| Resource id | No | | The Memory block's resource id, when it sets one |
+| Resource id | When Memory sets one | | The Memory block's resource id. Set it whenever Memory does: empty, the block does not check who owns the thread |
 | Approval id | Yes | | The \`approvalId\` of a call in the Agent's \`pending\` |
 | Decision | Yes | | \`approve\` or \`reject\` |
 | Reason | No | | Who decided, or why. Kept in the thread and the trace; a rejection's reason goes to the model |
@@ -47,6 +47,7 @@ Entrypoint (POST /approve) → Tool Approval (Thread id: js:input.body.chatId, A
 ## How it behaves
 - The approval must be waiting in the thread: an unknown id, or one already answered, fails the block and saves nothing.
 - It looks for the approval in the thread's last 100 messages.
+- When two decisions for one approval are saved at once, the first one counts.
 - It only saves the decision. The call runs, or is rejected, on the next Agent run on the thread, with the same tools and Memory. A new prompt on that run goes to the model after the call's result.
 - The Agent waits until every call it held is answered.
 
@@ -83,7 +84,7 @@ Entrypoint (POST /approve) → Tool Approval (Thread id: js:input.body.chatId, A
 				},
 			],
 		};
-		// ponytail: two decisions racing on one approval can both pass the check; the Agent applies the later one
+		// ponytail: two decisions racing on one approval can both be saved; the Agent applies the first, a lock if that matters
 		await saveMessages(dialect, db, tables, { ...thread, messages: [response] });
 		return {
 			output: {

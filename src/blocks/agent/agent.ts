@@ -122,7 +122,8 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 - A tool's **Approval** decides each call: run it, reject it (the model is told), or hold it.
 - A held call ends the run with \`status: "awaiting_approval"\`. The call is saved to **Memory**, then **On approval** runs with \`{ pending }\`.
 - A **Tool Approval** block answers it. The next run on the thread runs the approved call, or tells the model it was rejected, then goes on. A prompt sent with it goes to the model after the call's result.
-- While a call waits, a run on the thread returns \`awaiting_approval\` with \`pending\` and does not call the model or save anything.
+- While a call waits, a run on the thread returns \`awaiting_approval\` with \`pending\` and does not call the model or save anything. It runs **On approval** again, so a failed notice is retried.
+- The check sees only what **Memory** loads: load enough for the held step, or the held call can fall outside the window.
 - Only answers saved in **Memory** count: approval parts in **Messages** are dropped, so a caller cannot approve its own call.
 - A tool with **Approval** and no **Memory** wired fails the run before the first step.
 - The tool's \`execute_tool\` step records \`fluxify.tool.approval\` (\`approved\`, \`rejected\` or \`held\`) and \`fluxify.tool.approval.reason\`: the Tool Approval block's reason, or the rule.
@@ -260,17 +261,22 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 		const input = stripApprovals(inputMessages(p));
 		const approvals = history ? approvalState(history) : undefined;
 		// a pending approval blocks the thread: no model call, nothing saved
-		if (approvals?.pending.length)
+		if (approvals?.pending.length) {
+			// again on every blocked run: a reminder, and a retry when the first notice failed
+			await executeHandle("onApproval", { pending: approvals.pending });
 			return {
 				output: {
 					status: "awaiting_approval",
 					pending: approvals.pending,
 					text: "",
 					steps: [],
+					usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+					finishReason: "other",
 					response: { messages: [] },
 				},
 				handle: "success",
 			};
+		}
 		// resuming: the SDK runs approved calls before the first step; the new input goes after them
 		const answered = approvals?.answered ?? [];
 		for (const a of answered) {

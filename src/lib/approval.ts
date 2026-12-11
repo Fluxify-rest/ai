@@ -86,7 +86,9 @@ export function approvalState(messages: ModelMessage[]) {
 		for (const p of parts(m)) {
 			if (p.type === "tool-call") calls.set(p.toolCallId as string, p);
 			else if (p.type === "tool-approval-request") requests.set(p.approvalId as string, p);
-			else if (p.type === "tool-approval-response") responses.set(p.approvalId as string, p);
+			// the first answer wins: a later one cannot flip it
+			else if (p.type === "tool-approval-response" && !responses.has(p.approvalId as string))
+				responses.set(p.approvalId as string, p);
 			else if (p.type === "tool-result") results.add(p.toolCallId);
 		}
 	const pending: PendingApproval[] = [];

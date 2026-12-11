@@ -103,11 +103,12 @@ A [Tool](/blocks/tool#approval) or [MCP Tools](/blocks/mcp-tools#approval) block
 3. A [Tool Approval](/blocks/tool-approval) block, usually on another route, saves the decision to the thread.
 4. The next run on the thread resumes: it runs the approved call, or tells the model it was rejected, and the model goes on. A prompt sent with that run goes to the model after the call's result, and is saved in that order.
 
-- While a call waits, every run on the thread returns `awaiting_approval` with `pending`. It does not call the model, run **On approval** or save anything, so new chat messages cannot get past a pending approval.
+- While a call waits, every run on the thread returns `awaiting_approval` with `pending`, zero `usage` and `finishReason: "other"`. It does not call the model or save anything, so new chat messages cannot get past a pending approval. It runs **On approval** again: a reminder, and a retry when the first notice failed.
+- The check sees only what **Memory** loads. Load enough for the held step (its tool call and the results next to it): with a very small **Last messages** or **Token budget** the held call can fall outside the window, and the run goes ahead without it.
 - Only decisions loaded from **Memory** count. Approval parts in **Messages** are dropped, so a caller cannot approve its own call.
 - A call a person approved runs even if the tool's condition would decide otherwise now.
 - A tool with **Approval** and no **Memory** wired fails the run before the first step.
-- A failing **On approval** chain fails the run; the held call is already saved.
+- A failing **On approval** chain fails the run; the held call is already saved, and the next run on the thread notifies again.
 - The tool's `execute_tool` step records `fluxify.tool.approval` and `fluxify.tool.approval.reason`. A held or rejected call gets one too, though it never ran. See [Tracing](/concepts/tracing#execute-tool-name).
 
 ## Related blocks
