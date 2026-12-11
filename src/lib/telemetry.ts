@@ -1,6 +1,7 @@
 import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import type { BlockContext } from "@fluxify/sdk/blocks";
 import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
+import { type CompactionInput, runCompaction, type Strategy } from "../compaction";
 
 // Span names and attributes follow the OpenTelemetry GenAI semantic conventions.
 // Prompts, answers, tool arguments and results are only recorded with `record`.
@@ -155,3 +156,23 @@ export const runAttributes = (r: {
 		"gen_ai.usage.input_tokens": r.usage.inputTokens,
 		"gen_ai.usage.output_tokens": r.usage.outputTokens,
 	});
+
+/** one compaction in a `compaction <strategy>` span, with what it did */
+export function tracedCompaction(ctx: BlockContext, strategy: Strategy, input: CompactionInput) {
+	return ctx.span(
+		`compaction ${strategy.name}`,
+		async (span) => {
+			const r = await runCompaction(strategy, input);
+			span.setAttributes(
+				clean({
+					"fluxify.compaction.compacted": r.messages !== input.messages,
+					"fluxify.compaction.tokens_before": r.event?.before,
+					"fluxify.compaction.tokens_after": r.event?.after,
+					"fluxify.compaction.error": r.event?.error,
+				}),
+			);
+			return r;
+		},
+		{ attributes: { "fluxify.compaction.strategy": strategy.name } },
+	);
+}

@@ -1,5 +1,7 @@
 import { plugin } from "@fluxify/sdk";
 import agent from "./blocks/agent/agent";
+import compactor from "./blocks/compaction/compactor";
+import customCompaction from "./blocks/compaction/custom";
 import llmCall from "./blocks/llm/call";
 import memory from "./blocks/memory/memory";
 import memoryMigration from "./blocks/memory/migration";
@@ -16,7 +18,17 @@ export default plugin({
 	icon: "./icons/plugin.svg",
 	scopeIcon: "./icons/scope.svg",
 	// what the plugin ships: the build includes these and nothing else
-	blocks: [llmCall, agent, tool, mcpTools, lazyTools, memory, memoryMigration],
+	blocks: [
+		llmCall,
+		agent,
+		tool,
+		mcpTools,
+		lazyTools,
+		compactor,
+		customCompaction,
+		memory,
+		memoryMigration,
+	],
 	triggers: [],
 	integrations: [],
 });

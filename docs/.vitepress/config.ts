@@ -26,6 +26,8 @@ const sidebar: DefaultTheme.SidebarItem[] = [
 			{ text: "Tool", link: "/blocks/tool" },
 			{ text: "MCP Tools", link: "/blocks/mcp-tools" },
 			{ text: "Lazy Tools", link: "/blocks/lazy-tools" },
+			{ text: "Compactor", link: "/blocks/compactor" },
+			{ text: "Custom Compaction", link: "/blocks/custom-compaction" },
 			{ text: "Memory", link: "/blocks/memory" },
 			{ text: "Memory Migration", link: "/blocks/memory-migration" },
 		],
@@ -36,6 +38,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
 			{ text: "Memory Schema", link: "/concepts/memory-schema" },
 			{ text: "Tracing", link: "/concepts/tracing" },
 			{ text: "Events and Transparency", link: "/concepts/events" },
+			{ text: "Compaction", link: "/concepts/compaction" },
 		],
 	},
 ];

@@ -16,6 +16,7 @@ The steps and their attributes follow the [OpenTelemetry GenAI conventions](http
 | `chat <model>` | LLM Call, Agent | Once per model call, like `chat gpt-4o-mini`. An agent makes one per step |
 | `execute_tool <name>` | Agent | Once per tool call, like `execute_tool get_order` |
 | `auto_load_tool <name>` | Agent | A lazy tool the model called before loading it, loaded on the spot |
+| `compaction <strategy>` | Agent, Compactor | Before each model call when the Agent's **Compaction** handle is wired, and each time a Compactor runs on its own |
 | `invoke_agent` | Agent | Once per run, around all of its model and tool calls |
 
 An agent run that called one tool looks like this:
@@ -68,6 +69,17 @@ A failed model or tool call is marked as failed, with its error.
 | `fluxify.tools.auto_loaded` | `true` |
 
 It fails when the run already loaded **Max loaded tools**; the model then gets that error as the tool's result. See [Lazy Tools](/blocks/lazy-tools).
+
+### `compaction <strategy>`
+
+| Attribute | What it holds |
+| :--- | :--- |
+| `fluxify.compaction.strategy` | The strategy's name, like `slidingWindow`, `summarize` or `pipeline` |
+| `fluxify.compaction.compacted` | Whether it changed the messages |
+| `fluxify.compaction.tokens_before`, `fluxify.compaction.tokens_after` | Estimated tokens before and after, when it acted |
+| `fluxify.compaction.error` | Why the strategy's result was refused, when it was |
+
+A summary's model call shows inside it as a `chat <model>` step.
 
 ### `invoke_agent`
 

@@ -11,6 +11,7 @@ Runs a model in a loop: the model may call the tools wired to **Tools**, sees th
 
 - A task that needs data or actions the model does not have: look up an order, search docs, create a ticket.
 - A chat assistant that remembers the conversation: wire a [Memory](/blocks/memory) block to **Memory**.
+- A long conversation or many tool steps: wire a [Compactor](/blocks/compactor) to **Compaction** to stay inside the context window.
 - One model call with no tools is simpler with [LLM Call](/blocks/llm-call).
 
 ## Inputs
@@ -27,6 +28,8 @@ Everything [LLM Call](/blocks/llm-call#inputs) takes (AI integration, Model, Sys
 | **Tools** handle (bottom left) | No | | [Tool](/blocks/tool), [MCP Tools](/blocks/mcp-tools) and [Lazy Tools](/blocks/lazy-tools) blocks, as many as you like |
 | **Memory** handle (bottom right) | No | | A [Memory](/blocks/memory) block, or any chain that loads and saves messages |
 | **On step** handle (top right) | No | | A chain that runs after every step with the step's details |
+| Context window (Settings tab) | No | `128000` | The model's context window in tokens. [Compaction](/concepts/compaction) thresholds are a share of it |
+| **Compaction** handle (top left) | No | | [Compactor](/blocks/compactor) and [Custom Compaction](/blocks/custom-compaction) blocks. Several run one after another, in handle order |
 
 On the Settings tab, **Retries** only repeats a failed request. A whole run is never repeated, because tools may already have acted.
 
@@ -36,9 +39,9 @@ On the Settings tab, **Retries** only repeats a failed request. A whole run is n
 | :--- | :--- | :--- |
 | `success` | The run finished | `{ text, object, steps, usage, finishReason, response: { messages } }` |
 | `failure` | The model, the memory chain or the On step chain failed, or the run was stopped | The error message |
-| **Tools**, **Memory**, **On step** | See [How it behaves](/blocks/agent#how-it-behaves) | |
+| **Tools**, **Memory**, **On step**, **Compaction** | See [How it behaves](/blocks/agent#how-it-behaves) | |
 
-- `steps` lists every step: `{ stepNumber, text, toolCalls, toolResults, toolErrors, finishReason, usage }`.
+- `steps` lists every step: `{ stepNumber, text, toolCalls, toolResults, toolErrors, finishReason, usage }`, plus `compactions` when a compaction ran before it. See [Events and Transparency](/concepts/events#the-step).
 - `usage` adds up the tokens of all steps.
 - `object` is only there with object output.
 - `response.messages` is everything the model said in this run, tool calls and results included.
@@ -71,10 +74,11 @@ One step of `steps`, where the model called a tool:
 ## How it behaves
 
 1. If **Memory** is wired, its chain runs with `{ op: "load" }` and returns the earlier messages.
-2. The model gets the system prompt, the history, the messages and the prompt, and either answers or asks for tools.
-3. Asked-for tools run (at the same time unless **Parallel tool calls** is off) and their results go back to the model, which takes the next step.
-4. After each step the **On step** chain runs with that step, before the next one starts.
-5. When the run ends, the **Memory** chain runs with `{ op: "save", messages, run }`: the new messages and the model's reply, and the run's steps, usage and finish reason.
+2. Before every step, the **Compaction** strategies run, when wired. Past their threshold they shorten what the model is sent from then on. See [Compaction](/concepts/compaction).
+3. The model gets the system prompt, the history, the messages and the prompt, and either answers or asks for tools.
+4. Asked-for tools run (at the same time unless **Parallel tool calls** is off) and their results go back to the model, which takes the next step.
+5. After each step the **On step** chain runs with that step, before the next one starts.
+6. When the run ends, the **Memory** chain runs with `{ op: "save", messages, run, persist }`: the new messages and the model's reply, the run's steps, usage and finish reason, and a compaction's summary to keep as `persist`.
 
 - A tool that fails never fails the agent: the model gets the error as the tool's result. It shows in the step's `toolErrors`.
 - A Tool block that cannot be set up is skipped with a warning in the logs.
@@ -83,8 +87,9 @@ One step of `steps`, where the model called a tool:
 - A failing **On step** chain stops the run, which then fails with that chain's error.
 - With an **SSE handle**, the client gets `text-delta`, `tool-call`, `tool-result`, `tool-error`, `step` and a last `finish` event. The stream stays open. See [Events and Transparency](/concepts/events).
 - The run stops when the caller disconnects or, while streaming, when the stream's client leaves.
+- Compaction never changes what is saved to **Memory**: every message is saved, and [Memory](/blocks/memory) stores the summary flagged so the next load starts from it. A strategy that fails, or returns messages that drop a system message or the latest user message or split a tool call from its result, leaves the conversation as it was. The step's `compactions` holds what happened, with the error.
 - With object output, the last step's answer must match the schema. The run is not repeated when it does not, since tools may already have acted.
-- The trace shows one `invoke_agent` step, with a `chat <model>` step per model call and an `execute_tool <name>` step per tool call inside it. See [Tracing](/concepts/tracing).
+- The trace shows one `invoke_agent` step, with a `chat <model>` step per model call and an `execute_tool <name>` step per tool call inside it, and a `compaction <strategy>` step before each model call when **Compaction** is wired. See [Tracing](/concepts/tracing).
 
 ## Related blocks
 
@@ -92,4 +97,5 @@ One step of `steps`, where the model called a tool:
 - [MCP Tools](/blocks/mcp-tools): the tools of a remote MCP server.
 - [Lazy Tools](/blocks/lazy-tools): tools the model searches for and loads when it needs them.
 - [Memory](/blocks/memory): keeps the conversation in your database.
+- [Compactor](/blocks/compactor) and [Custom Compaction](/blocks/custom-compaction): keep a long conversation inside the context window.
 - [LLM Call](/blocks/llm-call): one model call, no tools.

@@ -28,6 +28,7 @@ One step is one model call, plus the tools it asked for. The Agent's `steps` out
 | `toolErrors` | `[{ toolCallId, toolName, error }]`: the ones that failed, with the error message |
 | `finishReason` | Why the step ended: `stop`, `tool-calls`, `length`… |
 | `usage` | The step's token counts: `inputTokens`, `outputTokens`, `totalTokens` |
+| `compactions` | Only when a [compaction](/concepts/compaction) ran before the step: `[{ type: "compaction", strategy, before, after, error?, ... }]` |
 
 `toolCallId` joins a call to its result or error.
 
