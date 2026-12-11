@@ -36,7 +36,7 @@ The messages of every thread, one row per message.
 | `seq` | Its place in the thread: `1`, `2`, `3`… Unique within a thread |
 | `role` | `system`, `user`, `assistant` or `tool` |
 | `content` | The whole message as JSON, in AI SDK format, ready to send to a model again |
-| `meta` | Yours |
+| `meta` | `{ "summary": true }` on a [compaction](/concepts/compaction) summary, else yours |
 | `created_at` | When it was saved |
 
 Only messages are stored, never raw stream events: messages can be sent to a model again, events cannot. Raw events go to the Agent's **On step** handle and to the stream (see [Events and Transparency](/concepts/events)).
@@ -63,7 +63,9 @@ One row with the version of these tables, `1`. It tells a later version of the p
 
 ## `meta` is yours
 
-Threads, messages and runs each have a `meta` JSON column. The Memory block never reads or writes it, so you can store anything there: a title for the thread, a channel, a rating of an answer. Fill it with your own database blocks.
+Threads, messages and runs each have a `meta` JSON column for anything of yours: a title for the thread, a channel, a rating of an answer. Fill it with your own database blocks.
+
+One key is Memory's: a summary message is saved with `{ "summary": true }`, and loading starts at the newest message whose `meta.summary` is `true` (unless **Start at summary** is off). Do not set `summary` on messages yourself unless you mean loading to start there.
 
 ## Resource ids
 

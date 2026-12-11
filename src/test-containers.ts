@@ -143,7 +143,9 @@ export async function startMongo(): Promise<TestDb> {
 		port: 27017,
 		env: {},
 		ready: async (port) => {
-			client ??= new MongoClient(`mongodb://127.0.0.1:${port}`, { serverSelectionTimeoutMS: 1000 });
+			// a client whose first connect failed stays closed ("Topology is closed"): start anew
+			await client?.close().catch(() => {});
+			client = new MongoClient(`mongodb://127.0.0.1:${port}`, { serverSelectionTimeoutMS: 1000 });
 			await client.db("admin").command({ ping: 1 });
 		},
 	});

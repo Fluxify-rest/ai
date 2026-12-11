@@ -38,7 +38,7 @@ it("loads the newest messages, oldest first, for the Agent", async () => {
 	expect(r.output).toEqual([user("2"), reply("3")]);
 	expect(calls).toEqual([
 		{
-			q: "SELECT m.seq, m.content FROM ai_messages m JOIN ai_threads t ON t.id = m.thread_id WHERE m.thread_id = $1 ORDER BY m.seq DESC LIMIT 2",
+			q: "SELECT m.seq, m.content FROM ai_messages m JOIN ai_threads t ON t.id = m.thread_id WHERE m.thread_id = $1 AND m.seq >= COALESCE((SELECT MAX(s.seq) FROM ai_messages s WHERE s.thread_id = $1 AND s.meta->>'summary' = 'true'), 0) ORDER BY m.seq DESC LIMIT 2",
 			params: ["chat-1"],
 		},
 	]);
@@ -47,7 +47,7 @@ it("loads the newest messages, oldest first, for the Agent", async () => {
 it("only reads the resource's own thread", async () => {
 	const { calls, ctx } = sqlDb("PostgreSQL");
 	await runBlock(memory, { params: params({ operation: "load", resourceId: "user-9" }), ctx });
-	expect(calls[0]!.q).toContain("WHERE m.thread_id = $1 AND t.resource_id = $2 ORDER BY");
+	expect(calls[0]!.q).toContain("WHERE m.thread_id = $1 AND t.resource_id = $2 AND m.seq >= COALESCE(");
 	expect(calls[0]!.params).toEqual(["chat-1", "user-9"]);
 });
 
@@ -227,14 +227,21 @@ function mongoDb() {
 		data[name] ??= [];
 		return data[name];
 	};
+	const get = (doc: Record<string, any>, key: string) => key.split(".").reduce((v, k) => v?.[k], doc);
 	const matches = (doc: Record<string, any>, filter: Record<string, any>) =>
-		Object.entries(filter).every(([k, v]) =>
-			v && typeof v === "object" && "$lt" in v ? doc[k] < v.$lt : doc[k] === v,
-		);
+		Object.entries(filter).every(([k, v]) => {
+			const x = get(doc, k);
+			if (!v || typeof v !== "object") return x === v;
+			return (!("$lt" in v) || x < v.$lt) && (!("$gte" in v) || x >= v.$gte);
+		});
 	const db = {
 		listCollections: ({ name }: { name: string }) => ({ hasNext: async () => name in data }),
 		collection: (name: string) => ({
-			findOne: async (filter: object) => docs(name).find((d) => matches(d, filter)) ?? null,
+			findOne: async (filter: object, o?: { sort?: object }) => {
+				const found = docs(name).filter((d) => matches(d, filter));
+				if (o?.sort) found.sort((a, b) => b.seq - a.seq);
+				return found[0] ?? null;
+			},
 			findOneAndUpdate: async ({ _id }: { _id: string }, u: Record<string, any>) => {
 				const doc = docs(name).find((d) => d._id === _id) ?? { _id, ...u.$setOnInsert };
 				if (!docs(name).includes(doc)) docs(name).push(doc);
@@ -288,4 +295,64 @@ it("needs the runs collection on MongoDB for Save runs", async () => {
 	});
 	expect(r.error?.message).toStartWith("the runs table ai_runs does not exist");
 	expect(data).toEqual({});
+});
+
+const summary = user("Summary of the earlier conversation:\nthey said hi");
+
+it("starts loading at the latest summary unless Start at summary is off", async () => {
+	const { calls, ctx } = sqlDb("MySQL");
+	await runBlock(memory, { params: params({ operation: "load" }), ctx });
+	expect(calls[0]!.q).toContain("s.meta->>'$.summary' = 'true'");
+	await runBlock(memory, { params: params({ operation: "load", fromSummary: false }), ctx });
+	expect(calls[1]!.q).not.toContain("summary");
+});
+
+it("saves the Agent's persist first, flagged as a summary", async () => {
+	const { calls, ctx } = sqlDb("PostgreSQL");
+	const r = await runBlock(memory, {
+		params: params(),
+		input: { op: "save", messages: [user("hi")], run, persist: [summary] },
+		ctx,
+	});
+	expect(r.output).toEqual({ threadId: "chat-1", saved: 2 });
+	const insert = calls.find((c) => c.q.startsWith("INSERT INTO ai_messages"))!;
+	expect(insert.q).toContain("(id, thread_id, seq, role, content, meta)");
+	// per row: id, role, content, meta
+	expect(insert.params.slice(1)).toEqual([
+		expect.any(String),
+		"user",
+		JSON.stringify(summary),
+		'{"summary":true}',
+		expect.any(String),
+		"user",
+		JSON.stringify(user("hi")),
+		null,
+	]);
+});
+
+it("saves a summary on its own, from the Summary param", async () => {
+	const { calls, ctx } = sqlDb("PostgreSQL");
+	const r = await runBlock(memory, {
+		params: params({ operation: "save", messages: [], summary: [summary] }),
+		ctx,
+	});
+	expect(r.output).toEqual({ threadId: "chat-1", saved: 1 });
+	expect(calls.find((c) => c.q.startsWith("INSERT INTO ai_messages"))!.params).toContain('{"summary":true}');
+});
+
+it("flags summaries on MongoDB and loads from the latest one", async () => {
+	const { data, ctx } = mongoDb();
+	const save = (input: object) => runBlock(memory, { params: params(), input: { op: "save", run, ...input }, ctx });
+	await save({ messages: [user("1"), reply("2")] });
+	await save({ messages: [user("3"), reply("4")], persist: [summary] });
+	expect(data.ai_messages!.map((m) => [m.seq, m.meta])).toEqual([
+		[1, null],
+		[2, null],
+		[3, { summary: true }],
+		[4, null],
+		[5, null],
+	]);
+	const load = (extra = {}) => runBlock(memory, { params: params(extra), input: { op: "load" }, ctx });
+	expect((await load()).output).toEqual([summary, user("3"), reply("4")]);
+	expect((await load({ fromSummary: false })).output).toHaveLength(5);
 });

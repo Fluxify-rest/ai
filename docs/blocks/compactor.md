@@ -38,7 +38,7 @@ Shortens a conversation that is getting close to the model's context window: it 
 
 - `messages` is the compacted list, or the same list when nothing was over the threshold.
 - `event` says what happened: `{ type: "compaction", strategy, before, after, ... }`, or `null`.
-- `persist` holds a summary to keep with the conversation, `[]` when there is none.
+- `persist` holds a summary to save with [Memory](/blocks/memory)'s **Summary**, `[]` when there is none.
 
 ## Example
 
@@ -56,6 +56,12 @@ Memory (load) → Compactor (Operation: run, Messages: return input, Max message
               → LLM Call (Messages: return input.messages, Prompt: …)
 ```
 
+With a summary, keep it for the next turn too:
+
+```
+Memory (load) → Compactor (run, summarize, AI integration: openai) → LLM Call → Memory (save, Summary: the Compactor's persist, Messages: …)
+```
+
 The `event` of a summary:
 
 ```json
@@ -68,7 +74,7 @@ The `event` of a summary:
 - **sliding window** keeps every system message, the latest user message and the newest messages that fit. A cut that would open with tool results moves back to the call that made them.
 - **summarize** replaces everything before the latest user message, and all but the last **Keep steps** steps after it, with one user message that starts `Summary of the earlier conversation:`. A later summary covers the earlier one.
 - It never drops a system message or the latest user message, and never splits a tool call from its result. A result that would, or a summary call that fails, leaves the conversation as it was and records the error in the event.
-- The Agent sends the compacted messages to the model from then on. What it saves to [Memory](/blocks/memory) is unchanged: every message, plus the summary.
+- The Agent sends the compacted messages to the model from then on. What it saves to [Memory](/blocks/memory) is unchanged: every message, plus the summary, flagged, so the next load starts from it.
 - Each compaction shows in the step's `compactions` (On step, the SSE `step` event, `steps`) and as a `compaction <strategy>` step in the [trace](/concepts/tracing).
 
 See [Compaction](/concepts/compaction) for the rules every strategy follows.

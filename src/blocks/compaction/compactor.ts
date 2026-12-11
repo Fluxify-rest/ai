@@ -41,7 +41,7 @@ export default block({
 
 - \`messages\` is the compacted list, or the same list when nothing was over the threshold.
 - \`event\` says what happened: \`{ type: "compaction", strategy, before, after, ... }\`, or \`null\`.
-- \`persist\` holds a summary to keep with the conversation, \`[]\` when there is none.
+- \`persist\` holds a summary to save with **Memory**'s **Summary**, \`[]\` when there is none.
 
 ## Example
 \`\`\`

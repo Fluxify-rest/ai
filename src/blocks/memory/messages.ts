@@ -8,6 +8,7 @@ import { type Dialect, mongo, type Tables } from "../../lib/store";
 // Reading and appending a thread's messages. `seq` is given out by the database:
 // SQL inserts a batch with one INSERT … SELECT MAX(seq) + n (the unique (thread_id, seq)
 // key turns a race into a retry), MongoDB bumps a counter on the thread document.
+// A compaction's summary is a message like any other, with `{ "summary": true }` as its meta.
 
 export type LoadOptions = {
 	threadId: string;
@@ -15,14 +16,21 @@ export type LoadOptions = {
 	/** newest `lastN` messages, or the newest that fit in `tokenBudget` */
 	lastN?: number;
 	tokenBudget?: number;
+	/** start at the latest summary, when the thread has one */
+	fromSummary?: boolean;
 };
 
 export type SaveOptions = {
 	threadId: string;
 	resourceId?: string;
 	messages: ModelMessage[];
+	/** saved before `messages`, flagged as summaries */
+	summary?: ModelMessage[];
 	run?: RunRecord;
 };
+
+/** what a summary's meta holds */
+export const SUMMARY_META = { summary: true };
 
 type Row = { seq: number; content: unknown };
 
@@ -31,6 +39,7 @@ const parse = (content: unknown) =>
 
 /** rows of the thread, newest first, older than `before` */
 function page(dialect: Dialect, db: DatabaseAdapter, t: Tables, o: LoadOptions) {
+	let from: number | undefined;
 	return async (before: number | null, limit: number): Promise<Row[]> => {
 		if (dialect === "MongoDB") {
 			const m = await mongo(db);
@@ -38,7 +47,20 @@ function page(dialect: Dialect, db: DatabaseAdapter, t: Tables, o: LoadOptions) 
 				const thread = await m.collection(t.threads).findOne({ _id: o.threadId as never });
 				if (thread?.resource_id !== o.resourceId) return [];
 			}
-			const filter = { thread_id: o.threadId, ...(before !== null && { seq: { $lt: before } }) };
+			if (o.fromSummary && from === undefined) {
+				const latest = await m
+					.collection(t.messages)
+					.findOne(
+						{ thread_id: o.threadId, "meta.summary": true },
+						{ sort: { seq: -1 }, projection: { seq: 1 } },
+					);
+				from = Number(latest?.seq ?? 0);
+			}
+			const seq = {
+				...(before !== null && { $lt: before }),
+				...(from !== undefined && { $gte: from }),
+			};
+			const filter = { thread_id: o.threadId, ...(Object.keys(seq).length && { seq }) };
 			return (await m
 				.collection(t.messages)
 				.find(filter, { projection: { seq: 1, content: 1 } })
@@ -55,6 +77,12 @@ function page(dialect: Dialect, db: DatabaseAdapter, t: Tables, o: LoadOptions) 
 		if (before !== null) {
 			params.push(before);
 			where += ` AND m.seq < $${params.length}`;
+		}
+		// ponytail: scans the thread's rows for the flag; an index on it if threads get huge
+		if (o.fromSummary) {
+			const flag =
+				dialect === "PostgreSQL" ? "s.meta->>'summary' = 'true'" : "s.meta->>'$.summary' = 'true'";
+			where += ` AND m.seq >= COALESCE((SELECT MAX(s.seq) FROM ${t.messages} s WHERE s.thread_id = $1 AND ${flag}), 0)`;
 		}
 		return db.raw(
 			`SELECT m.seq, m.content FROM ${t.messages} m JOIN ${t.threads} t ON t.id = m.thread_id WHERE ${where} ORDER BY m.seq DESC LIMIT ${limit}`,
@@ -133,16 +161,17 @@ async function saveSql(dialect: Dialect, db: DatabaseAdapter, t: Tables, o: Save
 		]);
 		if (thread?.resource_id !== o.resourceId) throw wrongResource(o.threadId);
 	}
-	if (o.messages.length) {
+	const list = rowsOf(o);
+	if (list.length) {
 		const params: unknown[] = [o.threadId];
 		const p = (value: unknown) => `$${params.push(value)}`;
-		const rows = o.messages
+		const rows = list
 			.map(
-				(m, i) =>
-					`SELECT ${d.text(p(crypto.randomUUID()))} AS id, ${i + 1} AS ord, ${d.text(p(m.role))} AS role, ${d.text(p(JSON.stringify(m)))} AS content`,
+				({ message: m, meta }, i) =>
+					`SELECT ${d.text(p(crypto.randomUUID()))} AS id, ${i + 1} AS ord, ${d.text(p(m.role))} AS role, ${d.text(p(JSON.stringify(m)))} AS content, ${d.text(p(meta && JSON.stringify(meta)))} AS meta`,
 			)
 			.join(" UNION ALL ");
-		const insert = `INSERT INTO ${t.messages} (id, thread_id, seq, role, content) SELECT v.id, $1, b.m + v.ord, v.role, ${d.json("v.content")} FROM (${rows}) v CROSS JOIN (SELECT COALESCE(MAX(seq), 0) AS m FROM ${t.messages} WHERE thread_id = $1) b`;
+		const insert = `INSERT INTO ${t.messages} (id, thread_id, seq, role, content, meta) SELECT v.id, $1, b.m + v.ord, v.role, ${d.json("v.content")}, ${d.json("v.meta")} FROM (${rows}) v CROSS JOIN (SELECT COALESCE(MAX(seq), 0) AS m FROM ${t.messages} WHERE thread_id = $1) b`;
 		// ponytail: retries a lost race; inside a PostgreSQL transaction the first conflict aborts it
 		for (let attempt = 1; ; attempt++) {
 			try {
@@ -172,7 +201,8 @@ async function saveMongo(db: DatabaseAdapter, t: Tables, o: SaveOptions) {
 	if (o.run && !(await m.listCollections({ name: t.runs }, { nameOnly: true }).hasNext()))
 		throw missingRuns(t);
 	const now = new Date();
-	const n = o.messages.length;
+	const list = rowsOf(o);
+	const n = list.length;
 	const thread = await m.collection(t.threads).findOneAndUpdate(
 		{ _id: o.threadId as never },
 		{
@@ -186,13 +216,13 @@ async function saveMongo(db: DatabaseAdapter, t: Tables, o: SaveOptions) {
 	const last = Number(thread?.last_seq);
 	if (n)
 		await m.collection(t.messages).insertMany(
-			o.messages.map((content, i) => ({
+			list.map(({ message: content, meta }, i) => ({
 				_id: crypto.randomUUID() as never,
 				thread_id: o.threadId,
 				seq: last - n + i + 1,
 				role: content.role,
 				content,
-				meta: null,
+				meta,
 				created_at: now,
 			})),
 		);
@@ -208,7 +238,16 @@ async function saveMongo(db: DatabaseAdapter, t: Tables, o: SaveOptions) {
 		});
 }
 
-/** appends the messages in order, and the run when one is given */
+/** the rows to write: the summaries, flagged, then the messages */
+const rowsOf = (o: SaveOptions) => [
+	...(o.summary ?? []).map((message) => ({
+		message,
+		meta: SUMMARY_META as typeof SUMMARY_META | null,
+	})),
+	...o.messages.map((message) => ({ message, meta: null })),
+];
+
+/** appends the summaries and messages in order, and the run when one is given */
 export async function saveMessages(
 	dialect: Dialect,
 	db: DatabaseAdapter,
@@ -217,5 +256,5 @@ export async function saveMessages(
 ) {
 	if (dialect === "MongoDB") await saveMongo(db, t, o);
 	else await saveSql(dialect, db, t, o);
-	return { threadId: o.threadId, saved: o.messages.length };
+	return { threadId: o.threadId, saved: o.messages.length + (o.summary?.length ?? 0) };
 }

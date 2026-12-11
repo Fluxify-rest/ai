@@ -12,7 +12,7 @@ It is a strategy that runs before each step of an [Agent](/blocks/agent): wire [
 ## What it changes, and what it does not
 
 - It changes what the model is **sent**, from that step on.
-- It does not change what is **stored**: the Agent saves every message of the run to [Memory](/blocks/memory) as before. A summary is saved as one more message, flagged, so the next load can start from it.
+- It does not change what is **stored**: the Agent saves every message of the run to [Memory](/blocks/memory) as before. A summary is saved as one more message, flagged, so the next load can start from it. See [Summaries in Memory](#summaries-in-memory).
 - It is visible: each compaction lands in the step's `compactions` (On step, the SSE `step` event, `steps`) and in the trace as a `compaction <strategy>` step. See [Events and Transparency](/concepts/events) and [Tracing](/concepts/tracing).
 
 ## The strategy contract
@@ -82,6 +82,19 @@ Several strategies on one Agent run as a **pipeline**, in handle order. Each one
 | `slidingWindow` | Compactor, **sliding window** | Keeps the newest messages that fit in a token budget (default half the window) or a message count, plus the system messages and the latest user message. Default threshold `0.7` |
 | `summarize` | Compactor, **summarize** | Replaces the older messages with one summary written by the run's model or a cheaper one, and returns it as `persist`. Keeps the last few steps word for word. Default threshold `0.8` |
 | `pipeline` | Several blocks on the handle | Runs strategies in order, each with an optional threshold of its own |
+
+## Summaries in Memory
+
+A strategy's `persist` (the `summarize` built-in returns its summary there) reaches the memory chain in the Agent's save request: `{ op: "save", messages, run, persist }`. [Memory](/blocks/memory) saves it right before the run's messages, with `{ "summary": true }` in the message's `meta`, and on the next load starts at the latest summary:
+
+```
+saved:   q1 a1 q2 a2 … [summary] q9 a9
+loaded:                [summary] q9 a9
+```
+
+- Every message stays stored. Turn Memory's **Start at summary** off to load past summaries.
+- Without an Agent: run a Compactor with **Operation** `run`, then Memory **save** with **Summary** set to the Compactor's `persist`.
+- Your own memory chain gets `persist` too, and can store it however it likes.
 
 ## Write your own
 

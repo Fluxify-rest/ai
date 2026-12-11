@@ -31,7 +31,9 @@ export default block({
 | Load (agent, load) | No | \`last messages\` | \`last messages\` or \`token budget\` |
 | Last messages | No | \`20\` | How many of the newest messages to load |
 | Token budget | No | \`4000\` | Load the newest messages that fit in about this many tokens |
+| Start at summary (agent, load) | No | On | Load from the thread's latest compaction summary on. Off: ignore summaries |
 | Messages (save) | Yes, to save | | Code that returns the messages to append, in AI SDK format |
+| Summary (save) | No | | Code that returns summary messages to save first, flagged, like a **Compactor**'s \`persist\` |
 | Run (save) | No | | Code that returns \`{ steps, usage, finishReason }\` to store with **Save runs** |
 | Save runs (agent, save) | No | Off | Also store each run's steps and token usage. Needs the runs table |
 
@@ -57,6 +59,7 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 
 ## How it behaves
 - On the Agent's Memory handle it loads before the run and appends the new messages (the prompt and the model's reply) after it. Nothing else is stored: no hidden state.
+- A compaction's summary (the Agent's \`persist\`, or **Summary** on its own) is saved before the run's messages, with \`{ "summary": true }\` as its \`meta\`. Loading then starts at the latest summary, so the thread does not grow back past the context window. Every message stays stored.
 - Messages are kept in the order they were saved, numbered by the database, even when two runs save to the same thread at once.
 - A thread is created the first time something is saved to it.
 - Loading never starts with a tool result whose tool call was cut off, since models refuse that.
@@ -67,7 +70,8 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 ## Related blocks
 - **Memory Migration**: creates the tables.
 - **Agent**: uses it through its Memory handle.
-- **LLM Call**: pair it with Load and Save.`,
+- **LLM Call**: pair it with Load and Save.
+- **Compactor**: writes the summary it starts from.`,
 	permissions: { integrations: ["database"] },
 	handles: {
 		in: [handle.in("target", { position: "top" })],
@@ -104,9 +108,21 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 			integer: true,
 			visibleWhen: { all: [loading, { strategy: "token budget" }] },
 		}),
+		fromSummary: param.boolean({
+			label: "Start at summary",
+			description: "Load from the thread's latest compaction summary on, when it has one",
+			default: true,
+			visibleWhen: loading,
+		}),
 		messages: param.js({
 			label: "Messages",
 			description: "Code that returns the AI SDK messages to append",
+			visibleWhen: { operation: "save" },
+		}),
+		summary: param.js({
+			label: "Summary",
+			description:
+				"Code that returns summary messages to save first, flagged: a Compactor's persist",
 			visibleWhen: { operation: "save" },
 		}),
 		run: param.js({
@@ -144,6 +160,7 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 			if (request.op === "load") {
 				const output: ModelMessage[] = await loadMessages(dialect, db, tables, {
 					...thread,
+					fromSummary: p.fromSummary,
 					...(p.strategy === "token budget" ? { tokenBudget: p.tokenBudget } : { lastN: p.lastN }),
 				});
 				return { output };
@@ -155,10 +172,13 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 				| RunRecord
 				| undefined;
 			if (p.saveRuns && !run) throw new Error("Save runs is on, but no run was given");
+			const summary = (fromAgent ? (request as { persist?: unknown }).persist : p.summary) ?? [];
+			if (!Array.isArray(summary)) throw new Error("summary must be a list of AI SDK messages");
 			return {
 				output: await saveMessages(dialect, db, tables, {
 					...thread,
 					messages,
+					summary,
 					run: p.saveRuns ? run : undefined,
 				}),
 			};

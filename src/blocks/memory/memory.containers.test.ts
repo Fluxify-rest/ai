@@ -156,6 +156,32 @@ for (const variant of Object.keys(starters) as (keyof typeof starters)[]) {
 			expect(await count(db(), `${tablePrefix}messages`)).toBe(4);
 		});
 
+		it("saves a summary flagged in meta, and loads from the latest one", async () => {
+			const tablePrefix = freshPrefix();
+			await migrate(db(), { tablePrefix });
+			const summary = (n: number) => user(`Summary of the earlier conversation:\nsummary ${n}`);
+			const save = (input: object) => remember(db(), { tablePrefix }, { op: "save", run, ...input });
+			await save({ messages: [user("1"), user("2")] });
+			await save({ messages: [user("3")], persist: [summary(1)] });
+			// on its own, from the Summary param
+			const own = await remember(db(), { tablePrefix, operation: "save", messages: [user("4")], summary: [summary(2)] });
+			expect(own.output).toEqual({ threadId: "chat-1", saved: 2 });
+			await save({ messages: [user("5")] });
+
+			const load = (extra: object) => remember(db(), { tablePrefix, operation: "load", ...extra });
+			expect((await load({})).output).toEqual([summary(2), user("4"), user("5")]);
+			expect((await load({ strategy: "token budget", tokenBudget: 100_000 })).output).toEqual([
+				summary(2),
+				user("4"),
+				user("5"),
+			]);
+			expect(((await load({ fromSummary: false })).output as unknown[]).length).toBe(7);
+			// a thread with no summary loads as before
+			const fresh = await remember(db(), { tablePrefix, threadId: "chat-2" }, { op: "save", messages: [user("x")], run });
+			expect(fresh.error).toBeUndefined();
+			expect((await load({ threadId: "chat-2" })).output).toEqual([user("x")]);
+		});
+
 		it("keeps every batch in order when saves to one thread run at once", async () => {
 			const tablePrefix = freshPrefix();
 			await migrate(db(), { tablePrefix });
