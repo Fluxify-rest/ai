@@ -16,6 +16,7 @@ export default block({
 	name: "fluxify/ai/tools/mcp",
 	label: "MCP Tools",
 	description: "Gives an Agent the tools of a remote MCP server.",
+	icon: "./icons/mcp-tools.svg",
 	docs: `Connects to a remote MCP server and hands all its tools, or the ones you pick, to an **Agent**.
 
 ## When to use it

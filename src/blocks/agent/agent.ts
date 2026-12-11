@@ -32,6 +32,7 @@ export default block({
 	name: "fluxify/ai/agent",
 	label: "Agent",
 	description: "A model that calls the tools wired to it until it has an answer.",
+	icon: "./icons/agent.svg",
 	shape: "wide",
 	docs: `Runs a model in a loop: the model may call the tools wired to **Tools**, sees their results, and goes on until it answers, a stop condition is met, or it runs out of steps.
 

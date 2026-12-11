@@ -48,7 +48,7 @@ bun x @biomejs/biome check .
 - **Unit tests** (`*.test.ts`) run each block with `runBlock` from `@fluxify/sdk/testing`, a scripted `MockLanguageModelV4` from `ai/test`, and fake integrations (AI, MCP, database adapters).
 - **Container tests** (`*.containers.test.ts`) only run with `CONTAINERS=1`. They start `postgres:17-alpine`, `mysql:8.4` and `mongo:8` with the docker CLI on random ports, run the blocks against them, and remove the containers afterwards. They cover migrating twice, dry runs, save and load round trips, concurrent saves to one thread, and the runs table.
 
-Add a block with `bun x fluxify-cli blocks create <folder>/<name>`. Only blocks listed in `src/index.ts` ship. Code shared by two or more blocks lives in `src/lib`.
+Icons live in `icons/` (see `icons/NOTICE.md`: Tabler glyphs on a lime badge, and the Fluxify logo for the scope folder). Add a block with `bun x fluxify-cli blocks create <folder>/<name>`. Only blocks listed in `src/index.ts` ship. Code shared by two or more blocks lives in `src/lib`.
 
 ## Dependencies
 

@@ -5,6 +5,7 @@ export default block({
 	name: "fluxify/ai/memory/migration",
 	label: "Memory Migration",
 	description: "Creates the tables the Memory block stores conversations in.",
+	icon: "./icons/memory-migration.svg",
 	docs: `Creates the tables (on MongoDB, the collections and indexes) that the **Memory** block keeps conversations in. Running it again changes nothing, so it is safe to run on every deploy.
 
 ## When to use it

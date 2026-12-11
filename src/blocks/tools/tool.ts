@@ -5,6 +5,7 @@ export default block({
 	name: "fluxify/ai/tools/tool",
 	label: "Tool",
 	description: "A tool an Agent can call. Wire what it does to Execute.",
+	icon: "./icons/tool.svg",
 	docs: `Gives an **Agent** one tool. The chain wired to **Execute** is what the tool does: it gets the model's arguments as its input, and its last value is the tool's result.
 
 ## When to use it

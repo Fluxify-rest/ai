@@ -12,6 +12,7 @@ export default block({
 	name: "fluxify/ai/memory/memory",
 	label: "Memory",
 	description: "Keeps a conversation's messages in your database.",
+	icon: "./icons/memory.svg",
 	docs: `Stores the messages of a conversation (a thread) in your own PostgreSQL, MySQL or MongoDB database, and loads the latest ones back. Wire it to an **Agent**'s **Memory** handle, or use it on its own to load and save around an **LLM Call**.
 
 ## When to use it

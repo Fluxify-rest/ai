@@ -6,6 +6,7 @@ export default block({
 	name: "fluxify/ai/llm/call",
 	label: "LLM Call",
 	description: "Asks a model once, for text or a JSON object.",
+	icon: "./icons/llm-call.svg",
 	shape: "wide",
 	docs: `Sends a prompt to the model of an AI integration and returns its answer, as text or as a JSON object that matches a schema.
 
