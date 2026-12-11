@@ -41,7 +41,9 @@ Some things hold for every block:
 
 When you approve it, the plugin asks to use three kinds of integrations: **AI** (for LLM Call and Agent), **MCP** (for MCP Tools) and **database** (for Memory and Memory Migration). It can only use the integrations you pick in its blocks.
 
-The blocks then show in the block picker, in the **fluxify/ai** folder. Each block's **Docs** tab describes it in full.
+The blocks then show in the block picker under **Plugins → fluxify → ai**: Agent at the top, LLM Call in `llm`, Memory and Memory Migration in `memory`, Tool and MCP Tools in `tools`. Each block's **Docs** tab describes it in full.
+
+![The Add block panel open at Plugins / fluxify / ai, with the llm, memory and tools folders and the Agent block](/images/block-picker.png)
 
 More on adding plugins: [Adding a Plugin](https://docs.fluxify.rest/plugins/installing) and [Approval and Permissions](https://docs.fluxify.rest/plugins/approving).
 

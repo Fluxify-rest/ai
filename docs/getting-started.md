@@ -132,6 +132,10 @@ Entrypoint → JS Runner → Agent
                            └─ success → Response
 ```
 
+On the canvas, Tool blocks hang off the Agent's **tools** handle (bottom left) and the Memory block off its **memory** handle (bottom right). The Tool's **execute** handle, on its right, leads to its chain:
+
+![An Agent with a Tool on its tools handle and a Memory block on its memory handle; the Tool's execute handle leads to an LLM Call](/images/agent-canvas.png)
+
 Now each run loads the newest messages of the thread before it starts (the last 20, by default) and saves the user's message and the model's reply when it ends. Send two messages with the same `chatId` and the second answer knows about the first.
 
 ::: info Thread id comes from the request
