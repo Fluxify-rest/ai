@@ -15,6 +15,9 @@ description: What the fluxify/ai plugin adds to Fluxify (model calls, agents, to
 | [Agent](/blocks/agent) | A model that calls the tools wired to it, step by step, until it has an answer |
 | [Tool](/blocks/tool) | One tool for an Agent, made of your own blocks |
 | [MCP Tools](/blocks/mcp-tools) | All the tools of a remote MCP server, or the ones you pick |
+| [Lazy Tools](/blocks/lazy-tools) | Tools the agent searches for and loads only when it needs them |
+| [Compactor](/blocks/compactor) | Keeps a long conversation inside the model's context window, with a sliding window or a summary |
+| [Custom Compaction](/blocks/custom-compaction) | Your own compaction strategy, from a chain or code |
 | [Memory](/blocks/memory) | Keeps a conversation's messages in PostgreSQL, MySQL or MongoDB |
 | [Memory Migration](/blocks/memory-migration) | Creates the tables Memory uses |
 
@@ -22,6 +25,7 @@ Some things hold for every block:
 
 - **Nothing is hidden.** Every block returns its full result: the text, the token counts, every step an agent took. Memory is stored in tables you own and can query.
 - **Streaming.** LLM Call and Agent can stream the answer to the client as it is written, with [server-sent events](https://docs.fluxify.rest/getting-started/streaming).
+- **Long conversations.** [Compaction](/concepts/compaction) keeps what the model is sent inside its context window, and [Lazy Tools](/blocks/lazy-tools) keep a large tool set out of every request.
 - **Tracing.** Every model call, tool call and agent run shows as a step in the run's trace, with the model and token counts. See [Tracing](/concepts/tracing).
 
 ## Requirements
@@ -39,9 +43,9 @@ Some things hold for every block:
    - **Upload**: the plugin's `.tgz` file.
 3. The plugin is listed as **Pending approval**. Select it and press **Review & approve**.
 
-When you approve it, the plugin asks to use three kinds of integrations: **AI** (for LLM Call and Agent), **MCP** (for MCP Tools) and **database** (for Memory and Memory Migration). It can only use the integrations you pick in its blocks.
+When you approve it, the plugin asks to use three kinds of integrations: **AI** (for LLM Call, Agent and Compactor's summaries), **MCP** (for MCP Tools) and **database** (for Memory and Memory Migration). It can only use the integrations you pick in its blocks.
 
-The blocks then show in the block picker under **Plugins → fluxify → ai**: Agent at the top, LLM Call in `llm`, Memory and Memory Migration in `memory`, Tool and MCP Tools in `tools`. Each block's **Docs** tab describes it in full.
+The blocks then show in the block picker under **Plugins → fluxify → ai**: Agent at the top, LLM Call in `llm`, Memory and Memory Migration in `memory`, Tool, MCP Tools and Lazy Tools in `tools`, Compactor and Custom Compaction in `compaction`. Each block's **Docs** tab describes it in full.
 
 ![The Add block panel open at Plugins / fluxify / ai, with the llm, memory and tools folders and the Agent block](/images/block-picker.png)
 

@@ -148,5 +148,7 @@ Set **Resource id** to tie a thread to its owner: then nobody else's thread can 
 
 - [Agent](/blocks/agent): stop conditions, tool choice, the **On step** handle.
 - [MCP Tools](/blocks/mcp-tools): give the agent the tools of a remote MCP server.
+- [Lazy Tools](/blocks/lazy-tools): many tools, loaded only when the agent needs them.
+- [Compactor](/blocks/compactor): keep a long chat inside the context window. See [Compaction](/concepts/compaction).
 - [Memory](/blocks/memory): load by token budget, save runs, use it with LLM Call.
 - [Tracing](/concepts/tracing): see each model and tool call in the run's trace.
