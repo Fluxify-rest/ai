@@ -4,7 +4,7 @@ import type { MemoryRequest, StepEvent } from "../../lib/memory";
 import { callModel, inputMessages, modelParams } from "../../lib/model";
 import { errorMessage, validatedSchema } from "../../lib/schema";
 import { runAttributes, toolSpan } from "../../lib/telemetry";
-import { type AgentTool, isAgentTool } from "../../lib/tools";
+import { flattenTools } from "../../lib/tools";
 
 const stepEvent = (s: StepResult<ToolSet>): StepEvent => ({
 	stepNumber: s.stepNumber,
@@ -130,17 +130,12 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 		],
 	},
 	async run({ params: p, ctx, executeHandle }) {
-		// a branch hands one tool (Tool) or a list (MCP Tools); one that failed is `{ error }`
-		const found: AgentTool[] = [];
-		for (const branch of await executeHandle("tools")) {
-			for (const t of Array.isArray(branch) ? branch : [branch]) {
-				if (isAgentTool(t)) found.push(t);
-				else ctx.vars.logger.logWarn(`a tool block failed and was skipped: ${JSON.stringify(t)}`);
-			}
-		}
+		// a branch hands one tool (Tool), a list (MCP Tools) or a lazy group; one that failed is `{ error }`
+		const { tools: found } = flattenTools(await executeHandle("tools"), (m) =>
+			ctx.vars.logger.logWarn(m),
+		);
 		const tools: ToolSet = {};
-		for (const t of found) {
-			if (tools[t.name]) throw new Error(`two tools are named '${t.name}'`);
+		for (const t of found)
 			tools[t.name] = tool({
 				description: t.description,
 				inputSchema: validatedSchema(t.inputSchema, `the input schema of tool '${t.name}'`),
@@ -149,8 +144,6 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 						t.call(input, abortSignal),
 					),
 			});
-		}
-
 		const history = await executeHandle("memory", { op: "load" } satisfies MemoryRequest);
 		if (history !== undefined && !Array.isArray(history))
 			throw new Error('the memory chain must return a list of messages for { op: "load" }');

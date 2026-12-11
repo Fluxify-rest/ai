@@ -193,7 +193,9 @@ it("fails when two tools share a name", async () => {
 		handles: { tools: [branch("t", async () => 1), branch("t", async () => 2)] },
 		ctx,
 	});
-	expect(r.error?.message).toBe("two tools are named 't'");
+	expect(r.error?.message).toBe(
+		"two tools are named 't': tool 't' on the Tools handle and tool 't' on the Tools handle",
+	);
 });
 
 it("stops at max steps", async () => {
