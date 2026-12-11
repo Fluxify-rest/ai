@@ -1,0 +1,155 @@
+import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import type { BlockContext } from "@fluxify/sdk/blocks";
+import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
+
+// Span names and attributes follow the OpenTelemetry GenAI semantic conventions.
+// Prompts, answers, tool arguments and results are only recorded with `record`.
+
+type Attrs = Record<string, string | number | boolean | string[] | undefined>;
+type CallOptions = Parameters<LanguageModelV4["doGenerate"]>[0];
+type Usage = { inputTokens: { total?: number }; outputTokens: { total?: number } };
+
+const json = (value: unknown) => JSON.stringify(value);
+
+function requestAttributes(model: LanguageModelV4, o: CallOptions, record: boolean): Attrs {
+	return {
+		"gen_ai.operation.name": "chat",
+		"gen_ai.provider.name": model.provider,
+		"gen_ai.request.model": model.modelId,
+		"gen_ai.request.temperature": o.temperature,
+		"gen_ai.request.max_tokens": o.maxOutputTokens,
+		"gen_ai.request.top_p": o.topP,
+		"gen_ai.request.seed": o.seed,
+		"gen_ai.request.stop_sequences": o.stopSequences,
+		"gen_ai.output.type": o.responseFormat?.type === "json" ? "json" : "text",
+		...(record && { "gen_ai.input.messages": json(o.prompt) }),
+	};
+}
+
+function responseAttributes(
+	r: {
+		finishReason: { unified: string };
+		usage: Usage;
+		response?: { id?: string; modelId?: string };
+	},
+	content: unknown,
+	record: boolean,
+): Attrs {
+	return {
+		"gen_ai.response.id": r.response?.id,
+		"gen_ai.response.model": r.response?.modelId,
+		"gen_ai.response.finish_reasons": [r.finishReason.unified],
+		"gen_ai.usage.input_tokens": r.usage.inputTokens.total,
+		"gen_ai.usage.output_tokens": r.usage.outputTokens.total,
+		...(record && { "gen_ai.output.messages": json(content) }),
+	};
+}
+
+/** `ctx.span` without `undefined` values, which the SDK leaves out anyway */
+const clean = (attrs: Attrs) =>
+	Object.fromEntries(Object.entries(attrs).filter(([, v]) => v !== undefined)) as Record<
+		string,
+		string | number | boolean | string[]
+	>;
+
+/**
+ * The model with one `chat <model>` span per call (each step of a tool loop is
+ * one call). A stream's span ends when the stream does.
+ */
+export function tracedModel(
+	ctx: BlockContext,
+	model: LanguageModelV4,
+	record: boolean,
+): LanguageModelV4 {
+	const name = `chat ${model.modelId}`;
+	const middleware: LanguageModelMiddleware = {
+		wrapGenerate: ({ doGenerate, params }) =>
+			ctx.span(
+				name,
+				async (span) => {
+					const r = await doGenerate();
+					span.setAttributes(clean(responseAttributes(r, r.content, record)));
+					return r;
+				},
+				{ attributes: clean(requestAttributes(model, params, record)) },
+			),
+		wrapStream: ({ doStream, params }) =>
+			new Promise((resolve, reject) => {
+				ctx
+					.span(
+						name,
+						async (span) => {
+							const result = await doStream();
+							let text = "";
+							const calls: unknown[] = [];
+							let response: { id?: string; modelId?: string } = {};
+							// ponytail: a stream the caller abandons never flushes, so its span stays open
+							return new Promise<void>((done, fail) => {
+								const stream = result.stream.pipeThrough(
+									new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+										transform(part, out) {
+											if (part.type === "text-delta") text += part.delta;
+											else if (part.type === "tool-call") calls.push(part);
+											else if (part.type === "response-metadata") response = part;
+											else if (part.type === "error") fail(part.error);
+											else if (part.type === "finish") {
+												const content = [...(text ? [{ type: "text", text }] : []), ...calls];
+												span.setAttributes(
+													clean(responseAttributes({ ...part, response }, content, record)),
+												);
+											}
+											out.enqueue(part);
+										},
+										flush: () => done(),
+									}),
+								);
+								resolve({ ...result, stream });
+							});
+						},
+						{ attributes: clean(requestAttributes(model, params, record)) },
+					)
+					// before the stream opened this rejects the call; after, the stream itself carries the error
+					.catch(reject);
+			}),
+	};
+	return wrapLanguageModel({ model, middleware });
+}
+
+/** runs one tool call in an `execute_tool <name>` span */
+export function toolSpan<T>(
+	ctx: BlockContext,
+	tool: { name: string; description?: string },
+	call: { toolCallId: string; input: unknown },
+	record: boolean,
+	fn: () => Promise<T>,
+): Promise<T> {
+	return ctx.span(
+		`execute_tool ${tool.name}`,
+		async (span) => {
+			const result = await fn();
+			if (record) span.setAttributes({ "gen_ai.tool.call.result": json(result) ?? "null" });
+			return result;
+		},
+		{
+			attributes: clean({
+				"gen_ai.operation.name": "execute_tool",
+				"gen_ai.tool.name": tool.name,
+				"gen_ai.tool.type": "function",
+				"gen_ai.tool.description": tool.description || undefined,
+				"gen_ai.tool.call.id": call.toolCallId,
+				...(record && { "gen_ai.tool.call.arguments": json(call.input) }),
+			}),
+		},
+	);
+}
+
+/** attributes of a whole run: total tokens and how it ended */
+export const runAttributes = (r: {
+	finishReason: string;
+	usage: { inputTokens?: number; outputTokens?: number };
+}) =>
+	clean({
+		"gen_ai.response.finish_reasons": [r.finishReason],
+		"gen_ai.usage.input_tokens": r.usage.inputTokens,
+		"gen_ai.usage.output_tokens": r.usage.outputTokens,
+	});
