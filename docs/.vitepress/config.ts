@@ -26,6 +26,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
 			{ text: "Tool", link: "/blocks/tool" },
 			{ text: "MCP Tools", link: "/blocks/mcp-tools" },
 			{ text: "Lazy Tools", link: "/blocks/lazy-tools" },
+			{ text: "Tool Approval", link: "/blocks/tool-approval" },
 			{ text: "Compactor", link: "/blocks/compactor" },
 			{ text: "Custom Compaction", link: "/blocks/custom-compaction" },
 			{ text: "Memory", link: "/blocks/memory" },

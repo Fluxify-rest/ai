@@ -70,3 +70,17 @@ it("must be called sync: its output holds a function", async () => {
 		"cannot be invoked async",
 	);
 });
+
+it("hands the agent its approval: none by default, always, or the condition's function", async () => {
+	const approvalOf = async (params: Record<string, unknown>) => {
+		const r = await runBlock(tool, { params: { name: "t", ...params } });
+		return r.error ?? (r.output as AgentTool).approval;
+	};
+	const condition = () => "hold";
+	expect(await approvalOf({})).toBeUndefined();
+	expect(await approvalOf({ approval: "always" })).toBe("always");
+	expect(await approvalOf({ approval: "condition", approvalCondition: condition })).toBe(condition);
+	expect(await approvalOf({ approval: "condition", approvalCondition: "hold" })).toMatchObject({
+		message: expect.stringContaining("Approval condition must return a function"),
+	});
+});

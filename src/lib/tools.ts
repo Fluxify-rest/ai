@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import type { Approval } from "./approval";
 
 /**
  * What a branch of the Agent's `tools` handle hands over: one tool (the Tool
@@ -12,6 +13,8 @@ export type AgentTool = {
 	inputSchema: unknown;
 	/** runs the tool; a throw goes back to the model as a tool error */
 	call: (input: unknown, signal?: AbortSignal) => Promise<unknown>;
+	/** whether a call needs approving first; none: it runs */
+	approval?: Approval;
 };
 
 export const isAgentTool = (value: unknown): value is AgentTool =>

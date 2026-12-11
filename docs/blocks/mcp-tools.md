@@ -19,6 +19,8 @@ Connects to a remote MCP server and hands all its tools, or the ones you pick, t
 | MCP server | Yes | | An MCP integration, set up under Integrations |
 | Tools | No | All of them | The names of the server's tools to offer. A name the server does not have fails the run |
 | Name prefix | No | | Put before every tool name, like `docs_`, so two servers' tools cannot clash. Letters, digits, `_` and `-` |
+| Approval | No | `never` | `never`, `always` or `condition`, for every tool of the server. See [Approval](#approval) |
+| Approval condition | With `condition` | | Code that returns a function `(input, toolName) => "approve" \| "reject" \| "hold"` |
 
 Set up the server first: see [MCP Servers](https://docs.fluxify.rest/integrations/mcp-servers) in the Fluxify docs.
 
@@ -43,7 +45,19 @@ The model sees `gh_search_issues` and `gh_create_issue`, with the descriptions a
 - An MCP server that needs signing in must be connected first, under Integrations. Until then the run fails with a message saying so.
 - Each call shows in the trace as an `execute_tool <name>` step. See [Tracing](/concepts/tracing).
 
+## Approval
+
+**Approval** works as on the [Tool](/blocks/tool#approval) block, for every tool of the server. `toolName` is the name the model sees, prefix included, so one condition can treat each tool its own way:
+
+```js
+return (input, toolName) =>
+  toolName === "gh_delete_repo" ? "reject" : toolName.startsWith("gh_create") ? "hold" : "approve"
+```
+
+A held call waits for a [Tool Approval](/blocks/tool-approval) block, and the Agent needs a [Memory](/blocks/memory) block.
+
 ## Related blocks
 
 - [Agent](/blocks/agent): calls the tools.
 - [Tool](/blocks/tool): a tool built from your own blocks.
+- [Tool Approval](/blocks/tool-approval): answers a held call.

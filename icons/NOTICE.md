@@ -11,6 +11,7 @@
 | `tool.svg` | tool |
 | `mcp-tools.svg` | plug-connected |
 | `lazy-tools.svg` | package |
+| `tool-approval.svg` | shield-check |
 | `compactor.svg` | arrows-minimize |
 | `custom-compaction.svg` | code |
 | `memory.svg` | brain |

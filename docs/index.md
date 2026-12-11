@@ -16,6 +16,7 @@ description: What the fluxify/ai plugin adds to Fluxify (model calls, agents, to
 | [Tool](/blocks/tool) | One tool for an Agent, made of your own blocks |
 | [MCP Tools](/blocks/mcp-tools) | All the tools of a remote MCP server, or the ones you pick |
 | [Lazy Tools](/blocks/lazy-tools) | Tools the agent searches for and loads only when it needs them |
+| [Tool Approval](/blocks/tool-approval) | Approves or rejects a tool call an Agent is holding for a person |
 | [Compactor](/blocks/compactor) | Keeps a long conversation inside the model's context window, with a sliding window or a summary |
 | [Custom Compaction](/blocks/custom-compaction) | Your own compaction strategy, from a chain or code |
 | [Memory](/blocks/memory) | Keeps a conversation's messages in PostgreSQL, MySQL or MongoDB |
@@ -45,7 +46,7 @@ Some things hold for every block:
 
 When you approve it, the plugin asks to use three kinds of integrations: **AI** (for LLM Call, Agent and Compactor's summaries), **MCP** (for MCP Tools) and **database** (for Memory and Memory Migration). It can only use the integrations you pick in its blocks.
 
-The blocks then show in the block picker under **Plugins → fluxify → ai**: Agent at the top, LLM Call in `llm`, Memory and Memory Migration in `memory`, Tool, MCP Tools and Lazy Tools in `tools`, Compactor and Custom Compaction in `compaction`. Each block's **Docs** tab describes it in full.
+The blocks then show in the block picker under **Plugins → fluxify → ai**: Agent at the top, LLM Call in `llm`, Memory and Memory Migration in `memory`, Tool, MCP Tools, Lazy Tools and Tool Approval in `tools`, Compactor and Custom Compaction in `compaction`. Each block's **Docs** tab describes it in full.
 
 ![The Add block panel open at Plugins / fluxify / ai, with the llm, memory and tools folders and the Agent block](/images/block-picker.png)
 
