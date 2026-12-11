@@ -1,6 +1,6 @@
 {
 	"name": "@fluxify/ai",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"description": "Official AI agent blocks for Fluxify: LLM calls, tool-calling agents, MCP and lazy-loaded tools, memory and context compaction, traced with OpenTelemetry GenAI.",
 	"keywords": [
 		"fluxify",
