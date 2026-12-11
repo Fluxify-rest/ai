@@ -1,0 +1,46 @@
+name: CI
+
+# The checks every change and every release must pass. A release workflow
+# runs them first with `uses: ./.github/workflows/ci.yml`.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Lint, typecheck, unit tests, build, docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run build
+      - name: The package ships no docs
+        run: "! tar -tzf fluxify-ai-*.tgz | grep -E '^package/docs/'"
+      - run: bun run docs:build
+
+  containers:
+    name: Memory against PostgreSQL, MySQL and MongoDB
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # pulled here, not inside the tests, whose setup has a time limit
+      - run: |
+          docker pull postgres:17-alpine
+          docker pull mysql:8.4
+          docker pull mongo:8
+      - run: bun run test:containers

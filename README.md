@@ -42,8 +42,11 @@ bun install
 bun test                     # unit tests, no network or Docker
 bun run test:containers      # Memory and Memory Migration against real databases (Docker)
 bun run build                # writes dist/, fluxify.json and fluxify-ai-<version>.tgz
-bun x @biomejs/biome check .
+bun run lint                 # Biome (pinned in devDependencies)
+bun run typecheck            # tsc
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of these, plus `bun run docs:build` and a check that the package ships no docs, on every pull request and push to `main`. A release workflow must call it first (`uses: ./.github/workflows/ci.yml`) and publish only when it passes.
 
 - **Unit tests** (`*.test.ts`) run each block with `runBlock` from `@fluxify/sdk/testing`, a scripted `MockLanguageModelV4` from `ai/test`, and fake integrations (AI, MCP, database adapters).
 - **Container tests** (`*.containers.test.ts`) only run with `CONTAINERS=1`. They start `postgres:17-alpine`, `mysql:8.4` and `mongo:8` with the docker CLI on random ports, run the blocks against them, and remove the containers afterwards. They cover migrating twice, dry runs, save and load round trips, concurrent saves to one thread, and the runs table.

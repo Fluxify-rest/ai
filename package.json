@@ -15,6 +15,8 @@
 	"scripts": {
 		"build": "fluxify-cli build",
 		"test": "bun test",
+		"typecheck": "tsc",
+		"lint": "biome check .",
 		"test:containers": "CONTAINERS=1 bun test --timeout 60000 containers",
 		"docs:dev": "vitepress dev docs",
 		"docs:build": "vitepress build docs",
@@ -28,6 +30,7 @@
 	},
 	"devDependencies": {
 		"@ai-sdk/provider": "^4.0.0",
+		"@biomejs/biome": "2.5.14",
 		"@fluxify/cli": ">=2026.12.401",
 		"@fluxify/sdk": ">=2026.12.1001",
 		"@types/bun": "^1.4.0",
