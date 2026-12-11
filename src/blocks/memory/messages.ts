@@ -1,5 +1,6 @@
 import type { DatabaseAdapter } from "@fluxify/sdk/integrations";
 import type { ModelMessage } from "ai";
+import { messageTokens } from "../../compaction";
 import type { RunRecord } from "../../lib/memory";
 import { errorMessage } from "../../lib/schema";
 import { type Dialect, mongo, type Tables } from "../../lib/store";
@@ -24,9 +25,6 @@ export type SaveOptions = {
 };
 
 type Row = { seq: number; content: unknown };
-
-/** ponytail: about 4 characters a token; a tokenizer per provider if budgets must be exact */
-const tokens = (m: ModelMessage) => Math.ceil(JSON.stringify(m).length / 4);
 
 const parse = (content: unknown) =>
 	(typeof content === "string" ? JSON.parse(content) : content) as ModelMessage;
@@ -81,7 +79,7 @@ export async function loadMessages(
 		for (const row of rows) {
 			const message = parse(row.content);
 			if (o.tokenBudget !== undefined) {
-				used += tokens(message);
+				used += messageTokens(message);
 				if (used > o.tokenBudget) break pages;
 			}
 			picked.push(message);

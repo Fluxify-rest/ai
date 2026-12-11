@@ -9,11 +9,21 @@
 	},
 	"files": [
 		"dist",
+		"compaction",
 		"icons",
 		"fluxify.json"
 	],
+	"exports": {
+		"./compaction": {
+			"types": "./compaction/index.d.ts",
+			"import": "./compaction/index.js"
+		},
+		"./package.json": "./package.json",
+		"./fluxify.json": "./fluxify.json"
+	},
 	"scripts": {
-		"build": "fluxify-cli build",
+		"build": "bun run build:compaction && fluxify-cli build",
+		"build:compaction": "bun build src/compaction/index.ts --outdir compaction --target node --packages external && tsc src/compaction/index.ts --declaration --emitDeclarationOnly --outDir compaction --target esnext --module esnext --moduleResolution bundler --strict --skipLibCheck",
 		"test": "bun test",
 		"typecheck": "tsc",
 		"lint": "biome check .",
