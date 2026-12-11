@@ -1,7 +1,35 @@
 {
 	"name": "@fluxify/ai",
 	"version": "1.0.1",
-	"description": "Official AI agent blocks for Fluxify",
+	"description": "Official AI agent blocks for Fluxify: LLM calls, tool-calling agents, MCP and lazy-loaded tools, memory and context compaction, traced with OpenTelemetry GenAI.",
+	"keywords": [
+		"fluxify",
+		"fluxify-plugin",
+		"ai",
+		"ai-agent",
+		"agents",
+		"llm",
+		"tool-calling",
+		"mcp",
+		"model-context-protocol",
+		"memory",
+		"context-compaction",
+		"ai-sdk",
+		"opentelemetry",
+		"genai",
+		"low-code",
+		"workflow"
+	],
+	"homepage": "https://fluxify-rest.github.io/ai/",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Fluxify-rest/ai.git"
+	},
+	"bugs": {
+		"url": "https://github.com/Fluxify-rest/ai/issues"
+	},
+	"author": "Fluxify contributors",
+	"license": "Apache-2.0",
 	"type": "module",
 	"fluxify": {
 		"name": "fluxify/ai",
