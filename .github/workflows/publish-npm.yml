@@ -1,0 +1,43 @@
+name: Publish npm
+
+# Publishes @fluxify/ai when a version tag is pushed: `git tag v1.2.3 && git push upstream v1.2.3`.
+# The tag must equal package.json's version, and CI must pass first.
+#
+# No npm token: npm trusts this exact file through "Trusted Publisher" in the
+# package's npm settings (Fluxify-rest/ai, publish-npm.yml). Renaming the file breaks that link.
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.repository_owner == 'Fluxify-rest'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    if: github.repository_owner == 'Fluxify-rest'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # the OIDC token npm exchanges for a one-time publish credential
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches package.json
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1; }
+      - uses: oven-sh/setup-bun@v2
+      # trusted publishing needs npm 11.5.1 or newer
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install -g npm@latest
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: npm publish --provenance --access public
