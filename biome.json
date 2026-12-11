@@ -1,0 +1,16 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": { "ignoreUnknown": true, "includes": ["**", "!**/*.test.ts", "!**/*.md"] },
+	"formatter": { "indentStyle": "tab", "lineEnding": "lf", "lineWidth": 100 },
+	"linter": {
+		"rules": {
+			"recommended": true,
+			"security": {
+				"noSecrets": { "level": "error", "options": { "entropyThreshold": 80 } }
+			},
+			"suspicious": { "noDoubleEquals": "off" },
+			"correctness": { "noUnsafeOptionalChaining": "off" }
+		}
+	}
+}

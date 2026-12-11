@@ -1,0 +1,16 @@
+import { plugin } from "@fluxify/sdk";
+import generateBlock from "./blocks/llm/generate";
+
+export default plugin({
+	// permanent: a different name is a different plugin
+	name: "fluxify/ai",
+	url: "https://github.com/Fluxify-rest/ai",
+	description: "Official AI agent blocks for Fluxify",
+	// the plugin's folder in the block picker, and the folder of every fluxify plugin
+	// icon: "./icons/plugin.svg",
+	// scopeIcon: "./icons/scope.svg",
+	// what the plugin ships: the build includes these and nothing else
+	blocks: [generateBlock],
+	triggers: [],
+	integrations: [],
+});
