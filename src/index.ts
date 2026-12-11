@@ -1,6 +1,7 @@
 import { plugin } from "@fluxify/sdk";
 import agent from "./blocks/agent/agent";
 import llmCall from "./blocks/llm/call";
+import mcpTools from "./blocks/tools/mcp";
 import tool from "./blocks/tools/tool";
 
 export default plugin({
@@ -12,7 +13,7 @@ export default plugin({
 	// icon: "./icons/plugin.svg",
 	// scopeIcon: "./icons/scope.svg",
 	// what the plugin ships: the build includes these and nothing else
-	blocks: [llmCall, tool, agent],
+	blocks: [llmCall, agent, tool, mcpTools],
 	triggers: [],
 	integrations: [],
 });
