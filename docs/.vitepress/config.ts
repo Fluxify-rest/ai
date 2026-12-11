@@ -25,6 +25,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
 			{ text: "Agent", link: "/blocks/agent" },
 			{ text: "Tool", link: "/blocks/tool" },
 			{ text: "MCP Tools", link: "/blocks/mcp-tools" },
+			{ text: "Lazy Tools", link: "/blocks/lazy-tools" },
 			{ text: "Memory", link: "/blocks/memory" },
 			{ text: "Memory Migration", link: "/blocks/memory-migration" },
 		],

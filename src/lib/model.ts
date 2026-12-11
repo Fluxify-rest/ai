@@ -78,6 +78,8 @@ type Extra = {
 	toolCallConcurrency?: number;
 	providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
 	onStepEnd?: (step: StepResult<ToolSet>) => Promise<void>;
+	prepareStep?: Parameters<typeof generateText<ToolSet>>[0]["prepareStep"];
+	repairToolCall?: Parameters<typeof generateText<ToolSet>>[0]["repairToolCall"];
 	signal?: AbortSignal;
 };
 
@@ -106,6 +108,8 @@ export async function callModel(ctx: BlockContext, p: ModelValues, extra: Extra)
 		toolCallConcurrency: extra.toolCallConcurrency,
 		providerOptions: extra.providerOptions,
 		onStepEnd: extra.onStepEnd,
+		prepareStep: extra.prepareStep,
+		repairToolCall: extra.repairToolCall,
 		temperature: p.temperature,
 		maxOutputTokens: p.maxTokens,
 		topP: p.topP,

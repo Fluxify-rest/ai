@@ -10,5 +10,6 @@
 | `agent.svg` | robot |
 | `tool.svg` | tool |
 | `mcp-tools.svg` | plug-connected |
+| `lazy-tools.svg` | package |
 | `memory.svg` | brain |
 | `memory-migration.svg` | database-cog |

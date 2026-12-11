@@ -5,6 +5,7 @@ import { callModel, inputMessages, modelParams } from "../../lib/model";
 import { errorMessage, validatedSchema } from "../../lib/schema";
 import { runAttributes, toolSpan } from "../../lib/telemetry";
 import { flattenTools } from "../../lib/tools";
+import { lazySupport } from "./lazy";
 
 const stepEvent = (s: StepResult<ToolSet>): StepEvent => ({
 	stepNumber: s.stepNumber,
@@ -50,7 +51,8 @@ Everything **LLM Call** takes (AI integration, Model, System prompt, Prompt, Mes
 | Stop on tools (Tools tab) | No | | Tool names: the run ends right after one of them was called |
 | Tool choice (Tools tab) | No | \`auto\` | \`auto\` lets the model choose, \`required\` makes it call a tool every step, \`none\` turns tools off |
 | Parallel tool calls (Tools tab) | No | On | Off: the model is asked for one tool call at a time, and calls run one after another |
-| **Tools** (bottom left) | No | | **Tool** and **MCP Tools** blocks, as many as you like |
+| Max loaded tools (Tools tab) | No | \`20\` | With **Lazy Tools**: the most tools one run may load |
+| **Tools** (bottom left) | No | | **Tool**, **MCP Tools** and **Lazy Tools** blocks, as many as you like |
 | **Memory** (bottom right) | No | | A **Memory** block, or any chain that loads and saves messages |
 | **On step** (top right) | No | | A chain that runs after every step with the step's details |
 
@@ -83,7 +85,9 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 5. When the run ends, the **Memory** chain runs with \`{ op: "save", messages, run }\`: the new messages and the model's reply.
 
 - A tool that fails never fails the agent: the model gets the error as the tool's result. It shows in the step's \`toolErrors\`.
-- A Tool block that cannot be set up is skipped with a warning in the logs. Two tools with the same name fail the run.
+- A Tool block that cannot be set up is skipped with a warning in the logs.
+- Before the first step every tool name is checked: two tools with the same name, or a name a provider refuses (letters, digits, \`_\` and \`-\`, up to 64), fail the run. The message names both tools.
+- With a **Lazy Tools** block wired, the model also gets \`search_tools\` and \`load_tools\`. Its tools are sent from the step after they are loaded, or right away when the model calls one by name. Tools loaded earlier in the conversation stay loaded.
 - With an **SSE handle**, the client gets \`text-delta\`, \`tool-call\`, \`tool-result\`, \`tool-error\`, \`step\` and a last \`finish\` event. The stream stays open.
 - The run stops when the caller disconnects or, while streaming, when the stream's client leaves.
 - With object output, the last step's answer must match the schema. The run is not repeated when it does not, since tools may already have acted.
@@ -92,6 +96,7 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 ## Related blocks
 - **Tool**: one tool, made of your own blocks.
 - **MCP Tools**: the tools of a remote MCP server.
+- **Lazy Tools**: tools the model searches for and loads when it needs them.
 - **Memory**: keeps the conversation in your database.
 - **LLM Call**: one model call, no tools.`,
 	invoke: ["sync"],
@@ -120,6 +125,15 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 			tab: "Tools",
 		}),
 		parallelToolCalls: param.boolean({ label: "Parallel tool calls", default: true, tab: "Tools" }),
+		maxLoaded: param.number({
+			label: "Max loaded tools",
+			description: "With Lazy Tools: the most tools one run may load",
+			default: 20,
+			min: 1,
+			max: 128,
+			integer: true,
+			tab: "Tools",
+		}),
 	},
 	handles: {
 		out: [handle.out("success"), handle.out("failure")],
@@ -131,7 +145,7 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 	},
 	async run({ params: p, ctx, executeHandle }) {
 		// a branch hands one tool (Tool), a list (MCP Tools) or a lazy group; one that failed is `{ error }`
-		const { tools: found } = flattenTools(await executeHandle("tools"), (m) =>
+		const { tools: found, groups } = flattenTools(await executeHandle("tools"), (m) =>
 			ctx.vars.logger.logWarn(m),
 		);
 		const tools: ToolSet = {};
@@ -148,7 +162,17 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 		if (history !== undefined && !Array.isArray(history))
 			throw new Error('the memory chain must return a list of messages for { op: "load" }');
 		const input = inputMessages(p);
-
+		const lazy = groups.length
+			? lazySupport(
+					ctx,
+					p.recordContent,
+					tools,
+					found,
+					groups,
+					[...(history ?? []), ...input],
+					p.maxLoaded,
+				)
+			: undefined;
 		const steps: StepEvent[] = [];
 		// a failing On step chain ends the run: the AI SDK would swallow its error
 		const stop = new AbortController();
@@ -172,6 +196,14 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 						},
 					}),
 					signal: stop.signal,
+					...(lazy && {
+						// add only, in load order: the tool list a provider caches only gets longer
+						prepareStep: () => {
+							const active = lazy.active();
+							return { activeTools: active, toolOrder: active };
+						},
+						repairToolCall: lazy.repair,
+					}),
 					onStepEnd: async (s) => {
 						const event = stepEvent(s);
 						steps.push(event);

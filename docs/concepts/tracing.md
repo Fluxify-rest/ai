@@ -15,6 +15,7 @@ The steps and their attributes follow the [OpenTelemetry GenAI conventions](http
 | :--- | :--- | :--- |
 | `chat <model>` | LLM Call, Agent | Once per model call, like `chat gpt-4o-mini`. An agent makes one per step |
 | `execute_tool <name>` | Agent | Once per tool call, like `execute_tool get_order` |
+| `auto_load_tool <name>` | Agent | A lazy tool the model called before loading it, loaded on the spot |
 | `invoke_agent` | Agent | Once per run, around all of its model and tool calls |
 
 An agent run that called one tool looks like this:
@@ -56,6 +57,17 @@ A failed model or tool call is marked as failed, with its error.
 | `gen_ai.tool.description` | The tool's description, when it has one |
 | `gen_ai.tool.call.id` | The id of the call, the same as `toolCallId` in the Agent's `steps` |
 | `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` | Only with **Record content in traces**: the arguments and the result |
+| `fluxify.tools.found` | `search_tools` only: how many tools matched |
+| `fluxify.tools.loaded`, `fluxify.tools.unknown` | `load_tools` only: the names loaded, and the names that are no tool |
+
+### `auto_load_tool <name>`
+
+| Attribute | What it holds |
+| :--- | :--- |
+| `gen_ai.tool.name` | The lazy tool loaded |
+| `fluxify.tools.auto_loaded` | `true` |
+
+It fails when the run already loaded **Max loaded tools**; the model then gets that error as the tool's result. See [Lazy Tools](/blocks/lazy-tools).
 
 ### `invoke_agent`
 

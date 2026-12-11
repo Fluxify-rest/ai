@@ -23,7 +23,8 @@ Everything [LLM Call](/blocks/llm-call#inputs) takes (AI integration, Model, Sys
 | Stop on tools (Tools tab) | No | | Tool names: the run ends right after one of them was called |
 | Tool choice (Tools tab) | No | `auto` | `auto` lets the model choose, `required` makes it call a tool every step, `none` turns tools off |
 | Parallel tool calls (Tools tab) | No | On | Off: the model is asked for one tool call at a time, and calls run one after another |
-| **Tools** handle (bottom left) | No | | [Tool](/blocks/tool) and [MCP Tools](/blocks/mcp-tools) blocks, as many as you like |
+| Max loaded tools (Tools tab) | No | `20` | With [Lazy Tools](/blocks/lazy-tools): the most tools one run may load, from `1` to `128` |
+| **Tools** handle (bottom left) | No | | [Tool](/blocks/tool), [MCP Tools](/blocks/mcp-tools) and [Lazy Tools](/blocks/lazy-tools) blocks, as many as you like |
 | **Memory** handle (bottom right) | No | | A [Memory](/blocks/memory) block, or any chain that loads and saves messages |
 | **On step** handle (top right) | No | | A chain that runs after every step with the step's details |
 
@@ -76,7 +77,9 @@ One step of `steps`, where the model called a tool:
 5. When the run ends, the **Memory** chain runs with `{ op: "save", messages, run }`: the new messages and the model's reply, and the run's steps, usage and finish reason.
 
 - A tool that fails never fails the agent: the model gets the error as the tool's result. It shows in the step's `toolErrors`.
-- A Tool block that cannot be set up is skipped with a warning in the logs. Two tools with the same name fail the run.
+- A Tool block that cannot be set up is skipped with a warning in the logs.
+- Before the first step every tool name is checked: two tools with the same name, or a name a provider refuses (letters, digits, `_` and `-`, up to 64), fail the run. The message names both tools, like `two tools are named 'crm_find': tool 'crm_find' on the Tools handle and tool 'find' in Lazy Tools 'crm'`.
+- With a [Lazy Tools](/blocks/lazy-tools) block wired, the model also gets `search_tools` and `load_tools`. Its tools are sent from the step after they are loaded, or right away when the model calls one by name. Tools loaded earlier in the conversation stay loaded.
 - A failing **On step** chain stops the run, which then fails with that chain's error.
 - With an **SSE handle**, the client gets `text-delta`, `tool-call`, `tool-result`, `tool-error`, `step` and a last `finish` event. The stream stays open. See [Events and Transparency](/concepts/events).
 - The run stops when the caller disconnects or, while streaming, when the stream's client leaves.
@@ -87,5 +90,6 @@ One step of `steps`, where the model called a tool:
 
 - [Tool](/blocks/tool): one tool, made of your own blocks.
 - [MCP Tools](/blocks/mcp-tools): the tools of a remote MCP server.
+- [Lazy Tools](/blocks/lazy-tools): tools the model searches for and loads when it needs them.
 - [Memory](/blocks/memory): keeps the conversation in your database.
 - [LLM Call](/blocks/llm-call): one model call, no tools.

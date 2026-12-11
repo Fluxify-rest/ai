@@ -115,18 +115,20 @@ export function tracedModel(
 	return wrapLanguageModel({ model, middleware });
 }
 
-/** runs one tool call in an `execute_tool <name>` span */
+/** runs one tool call in an `execute_tool <name>` span; `attributes` adds what the result says */
 export function toolSpan<T>(
 	ctx: BlockContext,
 	tool: { name: string; description?: string },
 	call: { toolCallId: string; input: unknown },
 	record: boolean,
 	fn: () => Promise<T>,
+	attributes?: (result: T) => Attrs,
 ): Promise<T> {
 	return ctx.span(
 		`execute_tool ${tool.name}`,
 		async (span) => {
 			const result = await fn();
+			if (attributes) span.setAttributes(clean(attributes(result)));
 			if (record) span.setAttributes({ "gen_ai.tool.call.result": json(result) ?? "null" });
 			return result;
 		},

@@ -1,3 +1,5 @@
+import type { ModelMessage } from "ai";
+
 /**
  * What a branch of the Agent's `tools` handle hands over: one tool (the Tool
  * block) or a list of them (MCP Tools). The Agent offers each to the model.
@@ -59,7 +61,10 @@ export function flattenTools(branches: unknown[], warn: (message: string) => voi
 		if (Array.isArray(value)) for (const v of value) walk(v, path, group);
 		else if (isLazyGroup(value)) {
 			const inner = value.prefix ? [...path, value.prefix] : path;
-			groups.push({ prefix: inner.join("_"), description: value.description || undefined });
+			groups.push({
+				prefix: inner.join("_"),
+				...(value.description && { description: value.description }),
+			});
 			const index = groups.length - 1;
 			for (const child of value.children) walk(child, inner, index);
 		} else if (isAgentTool(value)) {
@@ -86,4 +91,85 @@ export function flattenTools(branches: unknown[], warn: (message: string) => voi
 		seen.set(t.name, t.source);
 	}
 	return { tools, groups };
+}
+
+/** the most tools one `search_tools` answer lists */
+const MAX_HITS = 20;
+
+/**
+ * The lazy tools of one run (mirrors Fluxify's agent). `loaded` starts from the
+ * history: names passed to `load_tools`, and lazy tools called directly, so a
+ * tool loaded in an earlier turn stays callable. It only grows, in load order,
+ * so the tool list a provider caches only gets longer. `maxLoaded` caps how
+ * many this run adds.
+ */
+export function lazyTools(
+	tools: FlatTool[],
+	groups: Group[],
+	history: ModelMessage[],
+	maxLoaded: number,
+) {
+	const lazy = new Map(tools.filter((t) => t.group !== undefined).map((t) => [t.name, t]));
+	const loaded = new Set<string>();
+	for (const m of history) {
+		if (m.role !== "assistant" || typeof m.content === "string") continue;
+		for (const part of m.content) {
+			if (part.type !== "tool-call") continue;
+			const names =
+				part.toolName === LOAD_TOOLS
+					? (part.input as { names?: unknown } | undefined)?.names
+					: [part.toolName];
+			if (Array.isArray(names)) for (const n of names) if (lazy.has(n)) loaded.add(n);
+		}
+	}
+	let added = 0;
+	/** `full`: a new tool past `maxLoaded` */
+	const load = (name: string): "loaded" | "unknown" | "full" => {
+		if (!lazy.has(name)) return "unknown";
+		if (loaded.has(name)) return "loaded";
+		if (added >= maxLoaded) return "full";
+		loaded.add(name);
+		added++;
+		return "loaded";
+	};
+	/**
+	 * Keyword search: a word in a tool's name counts 3, in its description 2, in
+	 * its group's prefix or description 1. An empty query lists everything.
+	 */
+	const search = (query: string, prefix = "") => {
+		const under = (p: string) => !prefix || p === prefix || p.startsWith(`${prefix}_`);
+		const words = query
+			.toLowerCase()
+			.split(/[^a-z0-9]+/)
+			.filter(Boolean);
+		const hits = [...lazy.values()]
+			.map((t) => {
+				const g = groups[t.group as number] as Group;
+				const fields: [string, number][] = [
+					[t.name, 3],
+					[t.description ?? "", 2],
+					[`${g.prefix} ${g.description ?? ""}`, 1],
+				];
+				let score = 0;
+				for (const w of words)
+					for (const [text, weight] of fields) if (text.toLowerCase().includes(w)) score += weight;
+				return { t, g, score };
+			})
+			.filter((h) => under(h.g.prefix) && (!words.length || h.score > 0))
+			.sort((a, b) => b.score - a.score);
+		return {
+			groups: groups.flatMap((g, i) =>
+				under(g.prefix)
+					? [{ ...g, tools: [...lazy.values()].filter((t) => t.group === i).length }]
+					: [],
+			),
+			tools: hits.slice(0, MAX_HITS).map(({ t }) => ({
+				name: t.name,
+				description: t.description,
+				loaded: loaded.has(t.name),
+			})),
+			...(hits.length > MAX_HITS && { more: hits.length - MAX_HITS }),
+		};
+	};
+	return { loaded, load, search, has: (name: string) => lazy.has(name) };
 }
