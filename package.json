@@ -14,7 +14,8 @@
 	],
 	"scripts": {
 		"build": "fluxify-cli build",
-		"test": "bun test"
+		"test": "bun test",
+		"test:containers": "CONTAINERS=1 bun test --timeout 60000 containers"
 	},
 	"peerDependencies": {
 		"@fluxify/sdk": ">=2026.12.1001",
@@ -28,6 +29,8 @@
 		"@fluxify/sdk": ">=2026.12.1001",
 		"@types/bun": "^1.4.0",
 		"ai": "^7.0.0",
+		"mongodb": "7.2.0",
+		"mysql2": "^3.18.1",
 		"typescript": "^5.9.2",
 		"zod": "^4.0.0"
 	}
