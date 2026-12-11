@@ -139,6 +139,22 @@ const sqlFor = (dialect: Dialect) =>
 
 const RETRYABLE = /duplicate key|duplicate entry|unique constraint|deadlock/i;
 
+/**
+ * Runs a statement again after it lost a race with another save: a taken `seq`,
+ * or a MySQL deadlock between saves to one thread (its upsert and its insert).
+ * ponytail: inside a PostgreSQL transaction the first conflict aborts it
+ */
+async function retrying(db: DatabaseAdapter, q: string, params: unknown[]) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await db.raw(q, params);
+		} catch (error) {
+			if (attempt >= 20 || !RETRYABLE.test(errorMessage(error))) throw error;
+			await Bun.sleep(Math.random() * 10 * attempt);
+		}
+	}
+}
+
 const missingRuns = (t: Tables) =>
 	new Error(
 		`the runs table ${t.runs} does not exist: run Memory Migration with Include runs table on, or turn Save runs off`,
@@ -151,10 +167,11 @@ async function saveSql(dialect: Dialect, db: DatabaseAdapter, t: Tables, o: Save
 	const d = sqlFor(dialect);
 	if (o.run)
 		await db.raw(`SELECT 1 FROM ${t.runs} WHERE 1 = 0`).catch(() => Promise.reject(missingRuns(t)));
-	await db.raw(`INSERT INTO ${t.threads} (id, resource_id) VALUES ($1, $2) ${d.upsertThread}`, [
-		o.threadId,
-		o.resourceId ?? null,
-	]);
+	await retrying(
+		db,
+		`INSERT INTO ${t.threads} (id, resource_id) VALUES ($1, $2) ${d.upsertThread}`,
+		[o.threadId, o.resourceId ?? null],
+	);
 	if (o.resourceId) {
 		const [thread] = await db.raw(`SELECT resource_id FROM ${t.threads} WHERE id = $1`, [
 			o.threadId,
@@ -172,16 +189,7 @@ async function saveSql(dialect: Dialect, db: DatabaseAdapter, t: Tables, o: Save
 			)
 			.join(" UNION ALL ");
 		const insert = `INSERT INTO ${t.messages} (id, thread_id, seq, role, content, meta) SELECT v.id, $1, b.m + v.ord, v.role, ${d.json("v.content")}, ${d.json("v.meta")} FROM (${rows}) v CROSS JOIN (SELECT COALESCE(MAX(seq), 0) AS m FROM ${t.messages} WHERE thread_id = $1) b`;
-		// ponytail: retries a lost race; inside a PostgreSQL transaction the first conflict aborts it
-		for (let attempt = 1; ; attempt++) {
-			try {
-				await db.raw(insert, params);
-				break;
-			} catch (error) {
-				if (attempt >= 20 || !RETRYABLE.test(errorMessage(error))) throw error;
-				await Bun.sleep(Math.random() * 10 * attempt);
-			}
-		}
+		await retrying(db, insert, params);
 	}
 	if (o.run)
 		await db.raw(

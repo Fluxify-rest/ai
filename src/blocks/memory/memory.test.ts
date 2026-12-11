@@ -363,3 +363,15 @@ it("goes on through source when it runs on its own", async () => {
 	expect(r.handle).toBe("source");
 	expect(r.output).toEqual([]);
 });
+
+it("tries the thread upsert again after a MySQL deadlock", async () => {
+	let upserts = 0;
+	const { ctx } = sqlDb("MySQL", ({ q }) => {
+		if (q.startsWith("INSERT INTO ai_threads") && upserts++ === 0)
+			throw new Error("Deadlock found when trying to get lock; try restarting transaction");
+		return [];
+	});
+	const r = await runBlock(memory, { params: params(), input: { op: "save", messages: [user("hi")], run }, ctx });
+	expect(r.error).toBeUndefined();
+	expect(upserts).toBe(2);
+});
