@@ -2,6 +2,8 @@ name: Publish npm
 
 # Publishes @fluxify/ai when a version tag is pushed: `git tag v1.2.3 && git push upstream v1.2.3`.
 # The tag must equal package.json's version, and CI must pass first.
+# After npm accepts it, a GitHub Release is created for the tag with the built
+# tarball attached, for people who would rather not use the npm package.
 #
 # No npm token: npm trusts this exact file through "Trusted Publisher" in the
 # package's npm settings (Fluxify-rest/ai, publish-npm.yml). Renaming the file breaks that link.
@@ -23,7 +25,8 @@ jobs:
     if: github.repository_owner == 'Fluxify-rest'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # create the GitHub Release and upload the tarball
+      contents: write
       # the OIDC token npm exchanges for a one-time publish credential
       id-token: write
     steps:
@@ -41,3 +44,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: npm publish --provenance --access public
+      - name: GitHub Release with the tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" fluxify-ai-*.tgz --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
