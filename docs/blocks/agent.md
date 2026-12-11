@@ -32,13 +32,13 @@ Everything [LLM Call](/blocks/llm-call#inputs) takes (AI integration, Model, Sys
 | Context window (Settings tab) | No | `128000` | The model's context window in tokens. [Compaction](/concepts/compaction) thresholds are a share of it |
 | **Compaction** handle (top left) | No | | [Compactor](/blocks/compactor) and [Custom Compaction](/blocks/custom-compaction) blocks. Several run one after another, in handle order |
 
-On the Settings tab, **Retries** only repeats a failed request. A whole run is never repeated, because tools may already have acted.
+On the Settings tab, **Fallback models** names models to try, in order, when the model fails (see [Fallback models](#fallback-models)), and **Retries** only repeats a failed request. A whole run is never repeated, because tools may already have acted.
 
 ## Outputs
 
 | Handle | When | Output |
 | :--- | :--- | :--- |
-| `success` | The run finished | `{ status, text, object, steps, usage, finishReason, response: { messages } }` |
+| `success` | The run finished | `{ status, text, object, steps, usage, finishReason, model, response: { messages } }` |
 | `success` | A tool call waits for approval | The same, with `status: "awaiting_approval"` and `pending` |
 | `failure` | The model, the memory chain or the On step or On approval chain failed, or the run was stopped | The error message |
 | **Tools**, **Memory**, **On step**, **On approval**, **Compaction** | See [How it behaves](/blocks/agent#how-it-behaves) | |
@@ -110,6 +110,13 @@ A [Tool](/blocks/tool#approval) or [MCP Tools](/blocks/mcp-tools#approval) block
 - A tool with **Approval** and no **Memory** wired fails the run before the first step.
 - A failing **On approval** chain fails the run; the held call is already saved, and the next run on the thread notifies again.
 - The tool's `execute_tool` step records `fluxify.tool.approval` and `fluxify.tool.approval.reason`. A held or rejected call gets one too, though it never ran. See [Tracing](/concepts/tracing#execute-tool-name).
+
+## Fallback models
+The same setting as on [LLM Call](/blocks/llm-call#fallback-models), with the same rules for what fails over.
+- It works per step. A step that fails moves to the next model with the conversation so far, and the rest of the run stays on the model that worked. Steps already done are not repeated, and tools do not run twice.
+- `model` is the model that answered the last step: `{ provider, modelId, index }`.
+- Each `chat <model>` step records the model it called. A step that moved over records `fluxify.ai.fallback.index` and `fluxify.ai.fallback.error`.
+- Another run starts again from the main model.
 
 ## Related blocks
 

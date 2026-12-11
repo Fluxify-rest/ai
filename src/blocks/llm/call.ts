@@ -27,16 +27,18 @@ export default block({
 | Object schema | With object output | An empty object | A JSON Schema |
 | SSE handle (Streaming tab) | No | | A route's stream connection id: the answer is sent to it as it is written |
 | Temperature, Max output tokens, Top P, Stop sequences, Seed (Settings tab) | No | The provider's | Passed to the model |
+| Fallback models (Settings tab) | No | | Models to try, in order, when the model fails with a provider error, 429, 5xx or timeout. Each is a model id of the same integration, or \`{ "llm": integration id, "model": model id }\` |
 | Retries (Settings tab) | No | \`2\` | Tries again after a failed request or an object that does not match the schema |
 | Record content in traces (Settings tab) | No | Off | Adds the prompt and the answer to the trace |
 
 ## Outputs
 | Handle | When | Output |
 | :--- | :--- | :--- |
-| \`success\` | The model answered | \`{ text, object, finishReason, usage, response: { messages } }\` |
+| \`success\` | The model answered | \`{ text, object, finishReason, model, usage, response: { messages } }\` |
 | \`failure\` | The request failed, or every try gave an object that did not match | The error message |
 
 - \`object\` is only there with object output.
+- \`model\` is the model that answered: \`{ provider, modelId, index }\`, with \`index\` \`0\` for the main model and \`1\` for the first fallback.
 - \`usage\` holds the token counts: \`inputTokens\`, \`outputTokens\`, \`totalTokens\`.
 - \`response.messages\` is the model's reply as messages, ready to append to a conversation or save with **Memory**.
 
@@ -53,7 +55,8 @@ Entrypoint → LLM Call (Output: object, Prompt: js:input.text,
 - With both **Messages** and **Prompt**, the prompt is sent after the messages.
 - With an **SSE handle**, every piece of text is sent as a \`text-delta\` event, and a \`finish\` event closes the answer. The stream stays open, so later blocks can keep using it. A retried object answer is streamed again.
 - The run stops when the caller disconnects or, while streaming, when the stream's client leaves.
-- Every model call shows in the trace as a \`chat <model>\` step with the model, finish reason and token counts.
+- Every model call shows in the trace as a \`chat <model>\` step with the model, finish reason and token counts. A fallback's step also records \`fluxify.ai.fallback.index\` and \`fluxify.ai.fallback.error\`, the error that caused the switch.
+- Fallback models are never tried after an abort or a 4xx other than 429. When every model fails, the last error is the failure.
 
 ## Related blocks
 - **Agent**: a model that calls tools in a loop.
@@ -73,6 +76,7 @@ Entrypoint → LLM Call (Output: object, Prompt: js:input.text,
 						text: r.text,
 						...(params.outputMode === "object" && { object: r.object }),
 						finishReason: r.finishReason,
+						model: r.model,
 						usage: r.usage,
 						response: { messages: r.messages },
 					},

@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { runBlock } from "@fluxify/sdk/testing";
-import { aiIntegration, answer, scriptedModel } from "../../test-helpers";
+import { aiIntegration, aiModels, answer, httpError, scriptedModel } from "../../test-helpers";
 import block from "./call";
 
 function setup(...turns: Parameters<typeof scriptedModel>) {
@@ -187,4 +187,100 @@ it("can only be called sync", async () => {
 	await expect(
 		runBlock(block, { params: { llm: "ai1", prompt: "x" }, invoke: "queued" }),
 	).rejects.toThrow("cannot be invoked queued");
+});
+
+// fallback models: "" is the primary, "b" and "c" are the fallbacks
+function fallbackSetup(turns: Record<string, Parameters<typeof scriptedModel>[number]>) {
+	const models = Object.fromEntries(
+		Object.entries(turns).map(([id, turn]) => [id, scriptedModel(turn)]),
+	);
+	return { models, ctx: { integrations: { ai1: aiModels(models) } } };
+}
+
+it("fails over to the fallback when the primary fails, and says which model answered", async () => {
+	const { models, ctx } = fallbackSetup({ "": httpError(503), b: answer("from b") });
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: ["b"], retries: 0 },
+		ctx,
+	});
+	expect(r.error).toBeUndefined();
+	expect(r.output).toMatchObject({
+		text: "from b",
+		model: { provider: "mock-provider", modelId: "mock-1", index: 1 },
+	});
+	expect(models[""]!.doGenerateCalls).toHaveLength(1);
+	expect(r.spans.map((s) => s.name)).toEqual(["chat mock-1", "chat mock-1"]);
+	expect(r.spans[0]).toMatchObject({ outcome: "failure" });
+	expect(r.spans[1]!.attributes).toMatchObject({
+		"fluxify.ai.fallback.index": 1,
+		"fluxify.ai.fallback.error": "http 503",
+	});
+	expect(r.spans[0]!.attributes).not.toHaveProperty("fluxify.ai.fallback.index");
+});
+
+it("takes a fallback from another integration", async () => {
+	const { models, ctx } = fallbackSetup({ "": httpError(429) });
+	const other = scriptedModel(answer("from other"));
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: [{ llm: "ai2", model: "x" }], retries: 0 },
+		ctx: { integrations: { ai1: ctx.integrations.ai1, ai2: aiModels({ x: other }) } },
+	});
+	expect(r.output).toMatchObject({ text: "from other", model: { index: 1 } });
+	expect(models[""]!.doGenerateCalls).toHaveLength(1);
+});
+
+it("does not fail over on a 400", async () => {
+	const { models, ctx } = fallbackSetup({ "": httpError(400), b: answer("never") });
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: ["b"], retries: 0 },
+		ctx,
+	});
+	expect(r.handle).toBe("failure");
+	expect(r.error?.message).toBe("http 400");
+	expect(models.b!.doGenerateCalls).toHaveLength(0);
+});
+
+it("does not fail over on an abort", async () => {
+	const controller = new AbortController();
+	const { models, ctx } = fallbackSetup({
+		"": () => {
+			controller.abort();
+			throw new Error("socket closed");
+		},
+		b: answer("never"),
+	});
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: ["b"], retries: 0 },
+		ctx: { ...ctx, vars: { abortSignal: controller.signal } as never },
+	});
+	expect(r.handle).toBe("failure");
+	expect(models.b!.doGenerateCalls).toHaveLength(0);
+});
+
+it("surfaces the last error when every model fails", async () => {
+	const { ctx } = fallbackSetup({ "": httpError(503), b: httpError(500), c: httpError(429) });
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: ["b", "c"], retries: 0 },
+		ctx,
+	});
+	expect(r.handle).toBe("failure");
+	expect(r.error?.message).toBe("http 429");
+});
+
+it("fails over when a stream cannot open", async () => {
+	const { ctx } = fallbackSetup({ "": httpError(503), b: answer("from b") });
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: ["b"], retries: 0, sse: "int_1:chat" },
+		ctx,
+	});
+	expect(r.output).toMatchObject({ text: "from b", model: { index: 1 } });
+});
+
+it("rejects a fallback that is neither a model id nor an object", async () => {
+	const { ctx } = fallbackSetup({ "": answer("x") });
+	const r = await runBlock(block, {
+		params: { llm: "ai1", prompt: "hi", fallbackModels: [3] },
+		ctx,
+	});
+	expect(r.error?.message).toStartWith("a fallback model is a model id");
 });

@@ -46,6 +46,7 @@ A failed model or tool call is marked as failed, with its error.
 | `gen_ai.response.model` | The model that answered |
 | `gen_ai.response.finish_reasons` | Why it stopped, like `stop` or `tool-calls` |
 | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Token counts |
+| `fluxify.ai.fallback.index`, `fluxify.ai.fallback.error` | Only on a [fallback model](/blocks/llm-call#fallback-models): its position in the list (`1` is the first fallback), and the error of the model before it that caused the switch |
 | `gen_ai.input.messages`, `gen_ai.output.messages` | Only with **Record content in traces**: the messages sent and the answer |
 
 ### `execute_tool <name>`
