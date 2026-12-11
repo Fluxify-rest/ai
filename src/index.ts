@@ -1,5 +1,6 @@
 import { plugin } from "@fluxify/sdk";
 import llmCall from "./blocks/llm/call";
+import tool from "./blocks/tools/tool";
 
 export default plugin({
 	// permanent: a different name is a different plugin
@@ -10,7 +11,7 @@ export default plugin({
 	// icon: "./icons/plugin.svg",
 	// scopeIcon: "./icons/scope.svg",
 	// what the plugin ships: the build includes these and nothing else
-	blocks: [llmCall],
+	blocks: [llmCall, tool],
 	triggers: [],
 	integrations: [],
 });
