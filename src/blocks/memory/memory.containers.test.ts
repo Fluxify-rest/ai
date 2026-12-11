@@ -11,6 +11,7 @@ import {
 	startPostgres,
 	type TestDb,
 } from "../../test-containers";
+import memory from "./memory";
 import migration from "./migration";
 
 const starters = { PostgreSQL: startPostgres, MySQL: startMysql, MongoDB: startMongo };
@@ -61,6 +62,26 @@ const migrate = (db: TestDb, params: Record<string, unknown>) =>
 		ctx: { integrations: { db: db.fake } },
 	});
 
+const user = (text: string) => ({ role: "user", content: text });
+const run = {
+	steps: [{ stepNumber: 0, text: "hi", toolCalls: [], toolResults: [], toolErrors: [], finishReason: "stop" }],
+	usage: { inputTokens: 3, outputTokens: 1, totalTokens: 4 },
+	finishReason: "stop",
+};
+
+const remember = (db: TestDb, params: Record<string, unknown>, input?: unknown) =>
+	runBlock(memory, {
+		params: { database: "db", threadId: "chat-1", ...params },
+		input,
+		ctx: { integrations: { db: db.fake } },
+	});
+
+async function count(db: TestDb, table: string) {
+	if (db.variant === "MongoDB") return ((await db.fake.client.raw()) as Db).collection(table).countDocuments();
+	const [row] = (await db.fake.client.raw(`SELECT COUNT(*) AS n FROM ${table}`)) as { n: number }[];
+	return Number(row?.n);
+}
+
 for (const variant of Object.keys(starters) as (keyof typeof starters)[]) {
 	describe.skipIf(!containersEnabled)(variant, () => {
 		const db = () => dbs[variant] as TestDb;
@@ -94,6 +115,94 @@ for (const variant of Object.keys(starters) as (keyof typeof starters)[]) {
 			expect(r.error).toBeUndefined();
 			expect(await tables(db(), prefix)).toContain(`${prefix}runs`);
 			expect(await versions(db(), prefix)).toEqual([1]);
+		});
+
+		it("saves a conversation and loads it back as it was", async () => {
+			const tablePrefix = freshPrefix();
+			await migrate(db(), { tablePrefix });
+			const messages = [
+				user("Where is A-17?"),
+				{
+					role: "assistant",
+					content: [{ type: "tool-call", toolCallId: "c1", toolName: "get_order", input: { id: "A-17" } }],
+				},
+				{
+					role: "tool",
+					content: [
+						{
+							type: "tool-result",
+							toolCallId: "c1",
+							toolName: "get_order",
+							output: { type: "json", value: { status: "shipped", "ü-note": "naïve ✓" } },
+						},
+					],
+				},
+				{ role: "assistant", content: [{ type: "text", text: "It shipped." }] },
+			];
+			const saved = await remember(db(), { tablePrefix, resourceId: "u1" }, { op: "save", messages, run });
+			expect(saved.error).toBeUndefined();
+			expect(saved.output).toEqual({ threadId: "chat-1", saved: 4 });
+
+			const loaded = await remember(db(), { tablePrefix, resourceId: "u1" }, { op: "load" });
+			expect(loaded.output).toEqual(messages);
+			// the newest two: the tool result would lead without its call, so it is dropped
+			const lastTwo = await remember(db(), { tablePrefix, operation: "load", lastN: 2 });
+			expect(lastTwo.output).toEqual([messages[3]]);
+			// another resource sees nothing and cannot write
+			const other = await remember(db(), { tablePrefix, resourceId: "u2", operation: "load" });
+			expect(other.output).toEqual([]);
+			const steal = await remember(db(), { tablePrefix, resourceId: "u2" }, { op: "save", messages, run });
+			expect(steal.error?.message).toBe("thread 'chat-1' belongs to another resource");
+			expect(await count(db(), `${tablePrefix}messages`)).toBe(4);
+		});
+
+		it("keeps every batch in order when saves to one thread run at once", async () => {
+			const tablePrefix = freshPrefix();
+			await migrate(db(), { tablePrefix });
+			const batches = Array.from({ length: 10 }, (_, b) => ["a", "b", "c"].map((x) => user(`${b}${x}`)));
+			const results = await Promise.all(
+				batches.map((messages) => remember(db(), { tablePrefix }, { op: "save", messages, run })),
+			);
+			expect(results.map((r) => r.error)).toEqual(Array(10).fill(undefined));
+
+			const loaded = (await remember(db(), { tablePrefix, operation: "load", lastN: 1000 })).output as {
+				content: string;
+			}[];
+			expect(loaded).toHaveLength(30);
+			// each batch is three neighbours, a then b then c
+			for (let i = 0; i < 30; i += 3) {
+				const batch = loaded[i]!.content[0];
+				expect(loaded.slice(i, i + 3).map((m) => m.content)).toEqual([`${batch}a`, `${batch}b`, `${batch}c`]);
+			}
+			expect(new Set(loaded.map((m) => m.content)).size).toBe(30);
+		});
+
+		it("saves runs only once the runs table exists", async () => {
+			const tablePrefix = freshPrefix();
+			await migrate(db(), { tablePrefix });
+			const save = () => remember(db(), { tablePrefix, saveRuns: true }, { op: "save", messages: [user("hi")], run });
+
+			const refused = await save();
+			expect(refused.error?.message).toBe(
+				`the runs table ${tablePrefix}runs does not exist: run Memory Migration with Include runs table on, or turn Save runs off`,
+			);
+			// nothing was half written
+			expect(await count(db(), `${tablePrefix}messages`)).toBe(0);
+
+			await migrate(db(), { tablePrefix, includeRuns: true });
+			expect((await save()).error).toBeUndefined();
+			expect(await count(db(), `${tablePrefix}runs`)).toBe(1);
+			// Save runs off writes no run
+			await remember(db(), { tablePrefix }, { op: "save", messages: [user("again")], run });
+			expect(await count(db(), `${tablePrefix}runs`)).toBe(1);
+			expect(await count(db(), `${tablePrefix}messages`)).toBe(2);
+		});
+
+		it("says to run the migration when nothing was migrated", async () => {
+			const tablePrefix = freshPrefix();
+			const r = await remember(db(), { tablePrefix, operation: "load" });
+			if (variant === "MongoDB") expect(r.output).toEqual([]);
+			else expect(r.error?.message).toStartWith(`the memory tables with prefix '${tablePrefix}' are missing`);
 		});
 	});
 }
