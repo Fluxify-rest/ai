@@ -2,3 +2,4 @@ node_modules
 dist
 *.tgz
 fluxify.json
+docs/.vitepress/cache

@@ -24,7 +24,7 @@ export default block({
 ## Outputs
 | Handle | When | Input to the next block |
 | :--- | :--- | :--- |
-| **Execute** (bottom) | Each time the model calls the tool | The model's arguments, checked against **Input schema** |
+| **Execute** (right) | Each time the model calls the tool | The model's arguments, checked against **Input schema** |
 
 The block ends its chain: it hands the tool to the Agent and has no output handle of its own.
 
@@ -56,9 +56,14 @@ The model asks for \`get_order\` with \`{ "id": "A-17" }\`, the chain reads the 
 			description: "JSON Schema of the arguments the model passes",
 			default: { type: "object", properties: {} },
 		}),
-		timeoutMs: param.number({ label: "Timeout (ms)", default: 30_000, min: 0, integer: true }),
+		timeoutMs: param.number({
+			label: "Timeout (ms)",
+			default: 30_000,
+			min: 0,
+			integer: true,
+		}),
 	},
-	handles: { out: [], body: [handle.body("execute", "bottom-right")] },
+	handles: { out: [], body: [handle.body("execute", "right")] },
 	async run({ params, executeHandle }) {
 		const { name, timeoutMs } = params;
 		const tool: AgentTool = {

@@ -15,7 +15,10 @@
 	"scripts": {
 		"build": "fluxify-cli build",
 		"test": "bun test",
-		"test:containers": "CONTAINERS=1 bun test --timeout 60000 containers"
+		"test:containers": "CONTAINERS=1 bun test --timeout 60000 containers",
+		"docs:dev": "vitepress dev docs",
+		"docs:build": "vitepress build docs",
+		"docs:preview": "vitepress preview docs"
 	},
 	"peerDependencies": {
 		"@fluxify/sdk": ">=2026.12.1001",
@@ -32,6 +35,8 @@
 		"mongodb": "7.2.0",
 		"mysql2": "^3.18.1",
 		"typescript": "^5.9.2",
+		"vitepress": "^1.6.4",
+		"vitepress-plugin-llms": "^1.14.0",
 		"zod": "^4.0.0"
 	}
 }

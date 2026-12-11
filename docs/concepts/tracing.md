@@ -1,0 +1,82 @@
+---
+title: Tracing
+description: The trace steps fluxify/ai blocks record for model calls, tool calls and agent runs, their OpenTelemetry GenAI attributes, the Record content in traces setting, and where to see or export them.
+---
+
+# Tracing
+
+Every model call, tool call and agent run of these blocks shows as a step in the run's trace, with the model, the finish reason and the token counts. You can read them in Fluxify's execution recordings or send them to your own observability service.
+
+The steps and their attributes follow the [OpenTelemetry GenAI conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/), so tools that understand AI traces (Langfuse, Grafana, Datadog, Honeycomb and others) show them as model and tool calls.
+
+## The steps
+
+| Step | Recorded by | When |
+| :--- | :--- | :--- |
+| `chat <model>` | LLM Call, Agent | Once per model call, like `chat gpt-4o-mini`. An agent makes one per step |
+| `execute_tool <name>` | Agent | Once per tool call, like `execute_tool get_order` |
+| `invoke_agent` | Agent | Once per run, around all of its model and tool calls |
+
+An agent run that called one tool looks like this:
+
+```
+Agent
+└─ invoke_agent
+   ├─ chat gpt-4o-mini           (step 0: asks for get_order)
+   ├─ execute_tool get_order
+   └─ chat gpt-4o-mini           (step 1: answers)
+```
+
+A failed model or tool call is marked as failed, with its error.
+
+## Attributes
+
+### `chat <model>`
+
+| Attribute | What it holds |
+| :--- | :--- |
+| `gen_ai.operation.name` | `chat` |
+| `gen_ai.provider.name` | The provider, as the AI integration names it |
+| `gen_ai.request.model` | The model asked for |
+| `gen_ai.request.temperature`, `gen_ai.request.max_tokens`, `gen_ai.request.top_p`, `gen_ai.request.seed`, `gen_ai.request.stop_sequences` | The settings you set, when you set them |
+| `gen_ai.output.type` | `text`, or `json` for object output |
+| `gen_ai.response.id` | The provider's id for the answer |
+| `gen_ai.response.model` | The model that answered |
+| `gen_ai.response.finish_reasons` | Why it stopped, like `stop` or `tool-calls` |
+| `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Token counts |
+| `gen_ai.input.messages`, `gen_ai.output.messages` | Only with **Record content in traces**: the messages sent and the answer |
+
+### `execute_tool <name>`
+
+| Attribute | What it holds |
+| :--- | :--- |
+| `gen_ai.operation.name` | `execute_tool` |
+| `gen_ai.tool.name` | The tool's name |
+| `gen_ai.tool.type` | `function` |
+| `gen_ai.tool.description` | The tool's description, when it has one |
+| `gen_ai.tool.call.id` | The id of the call, the same as `toolCallId` in the Agent's `steps` |
+| `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` | Only with **Record content in traces**: the arguments and the result |
+
+### `invoke_agent`
+
+| Attribute | What it holds |
+| :--- | :--- |
+| `gen_ai.operation.name` | `invoke_agent` |
+| `gen_ai.provider.name`, `gen_ai.request.model` | The provider and model of the run |
+| `gen_ai.response.finish_reasons` | How the run ended |
+| `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | The tokens of all its steps together |
+
+## Record content in traces
+
+By default the trace holds only names, models, settings and token counts. Prompts, answers, tool arguments and tool results often hold personal or secret data, so they are left out.
+
+Turn on **Record content in traces** (Settings tab of LLM Call and Agent) to add them. It is a per-block switch: turn it on where you are debugging, and leave it off where the data is sensitive.
+
+::: warning
+Execution recordings still show each block's input and output, whatever this switch says. The switch only covers the trace steps described on this page.
+:::
+
+## Where to see them
+
+- **In Fluxify.** With [execution recording](https://docs.fluxify.rest/concepts/execution-recording) on, open a run under **Track Execution** and click the LLM Call or Agent block. Its steps are listed with their timing, and each step's attributes show under **Attributes**.
+- **In your own tool.** Pick a traces destination (an OpenTelemetry integration) under **Project settings → Telemetry**, and turn tracing on for the route. The steps are exported with the route's trace. See [Telemetry Configuration](https://docs.fluxify.rest/concepts/telemetry-configuration).

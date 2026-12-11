@@ -71,7 +71,7 @@ A support bot that looks up orders and remembers the chat:
 \`\`\`
 Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
                ├─ tools  → Tool (get_order) ── execute → DB Get Single (orders)
-               ├─ memory → Memory (Thread id: js:input.body.chatId)
+               ├─ memory → Memory (Thread id: js:getRequestBody().chatId)
                └─ success → Response 200 (js:input.text)
 \`\`\`
 

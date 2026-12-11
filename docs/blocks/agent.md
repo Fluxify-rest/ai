@@ -1,0 +1,91 @@
+---
+title: Agent
+description: The Agent block runs a model in a loop that calls the tools wired to it, with memory, a per-step handle, stop conditions and streaming of every step.
+---
+
+# Agent
+
+Runs a model in a loop: the model may call the tools wired to **Tools**, sees their results, and goes on until it answers, a stop condition is met, or it runs out of steps.
+
+## When to use it
+
+- A task that needs data or actions the model does not have: look up an order, search docs, create a ticket.
+- A chat assistant that remembers the conversation: wire a [Memory](/blocks/memory) block to **Memory**.
+- One model call with no tools is simpler with [LLM Call](/blocks/llm-call).
+
+## Inputs
+
+Everything [LLM Call](/blocks/llm-call#inputs) takes (AI integration, Model, System prompt, Prompt, Messages, Output, Object schema, SSE handle and the Settings tab), plus:
+
+| Name | Required | Default | What it does |
+| :--- | :--- | :--- | :--- |
+| Max steps (Tools tab) | No | `10` | The most model calls in one run, from `1` to `100`. Each step is one call, plus the tools it asked for |
+| Stop on tools (Tools tab) | No | | Tool names: the run ends right after one of them was called |
+| Tool choice (Tools tab) | No | `auto` | `auto` lets the model choose, `required` makes it call a tool every step, `none` turns tools off |
+| Parallel tool calls (Tools tab) | No | On | Off: the model is asked for one tool call at a time, and calls run one after another |
+| **Tools** handle (bottom left) | No | | [Tool](/blocks/tool) and [MCP Tools](/blocks/mcp-tools) blocks, as many as you like |
+| **Memory** handle (bottom right) | No | | A [Memory](/blocks/memory) block, or any chain that loads and saves messages |
+| **On step** handle (top right) | No | | A chain that runs after every step with the step's details |
+
+On the Settings tab, **Retries** only repeats a failed request. A whole run is never repeated, because tools may already have acted.
+
+## Outputs
+
+| Handle | When | Output |
+| :--- | :--- | :--- |
+| `success` | The run finished | `{ text, object, steps, usage, finishReason, response: { messages } }` |
+| `failure` | The model, the memory chain or the On step chain failed, or the run was stopped | The error message |
+| **Tools**, **Memory**, **On step** | See [How it behaves](/blocks/agent#how-it-behaves) | |
+
+- `steps` lists every step: `{ stepNumber, text, toolCalls, toolResults, toolErrors, finishReason, usage }`.
+- `usage` adds up the tokens of all steps.
+- `object` is only there with object output.
+- `response.messages` is everything the model said in this run, tool calls and results included.
+
+## Example
+
+A support bot that looks up orders and remembers the chat:
+
+```
+Entrypoint → Agent (Prompt: js:getRequestBody().message)
+               ├─ tools  → Tool (get_order) ── execute → DB Get Single (orders)
+               ├─ memory → Memory (Thread id: js:getRequestBody().chatId)
+               └─ success → Response 200 (js:input.text)
+```
+
+One step of `steps`, where the model called a tool:
+
+```json
+{
+  "stepNumber": 0,
+  "text": "",
+  "toolCalls": [{ "toolCallId": "call_1", "toolName": "get_order", "input": { "id": "A-17" } }],
+  "toolResults": [{ "toolCallId": "call_1", "toolName": "get_order", "output": { "id": "A-17", "status": "shipped" } }],
+  "toolErrors": [],
+  "finishReason": "tool-calls",
+  "usage": { "inputTokens": 112, "outputTokens": 18, "totalTokens": 130 }
+}
+```
+
+## How it behaves
+
+1. If **Memory** is wired, its chain runs with `{ op: "load" }` and returns the earlier messages.
+2. The model gets the system prompt, the history, the messages and the prompt, and either answers or asks for tools.
+3. Asked-for tools run (at the same time unless **Parallel tool calls** is off) and their results go back to the model, which takes the next step.
+4. After each step the **On step** chain runs with that step, before the next one starts.
+5. When the run ends, the **Memory** chain runs with `{ op: "save", messages, run }`: the new messages and the model's reply, and the run's steps, usage and finish reason.
+
+- A tool that fails never fails the agent: the model gets the error as the tool's result. It shows in the step's `toolErrors`.
+- A Tool block that cannot be set up is skipped with a warning in the logs. Two tools with the same name fail the run.
+- A failing **On step** chain stops the run, which then fails with that chain's error.
+- With an **SSE handle**, the client gets `text-delta`, `tool-call`, `tool-result`, `tool-error`, `step` and a last `finish` event. The stream stays open. See [Events and Transparency](/concepts/events).
+- The run stops when the caller disconnects or, while streaming, when the stream's client leaves.
+- With object output, the last step's answer must match the schema. The run is not repeated when it does not, since tools may already have acted.
+- The trace shows one `invoke_agent` step, with a `chat <model>` step per model call and an `execute_tool <name>` step per tool call inside it. See [Tracing](/concepts/tracing).
+
+## Related blocks
+
+- [Tool](/blocks/tool): one tool, made of your own blocks.
+- [MCP Tools](/blocks/mcp-tools): the tools of a remote MCP server.
+- [Memory](/blocks/memory): keeps the conversation in your database.
+- [LLM Call](/blocks/llm-call): one model call, no tools.

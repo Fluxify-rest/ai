@@ -25,7 +25,7 @@ A support chat that looks orders up and remembers the conversation:
 POST /chat → Agent (AI integration: openai, Prompt: js:input.body.message, SSE handle: js:input.sse)
                ├─ tools  → Tool (get_order, input { id: string }) ── execute → DB Get Single (orders)
                ├─ tools  → MCP Tools (MCP server: docs, Name prefix: docs_)
-               ├─ memory → Memory (Database: main-db, Thread id: js:input.body.chatId, Resource id: js:input.user.id)
+               ├─ memory → Memory (Database: main-db, Thread id: js:getRequestBody().chatId)
                └─ success → Response 200 (js:input.text)
 ```
 
@@ -49,6 +49,18 @@ bun x @biomejs/biome check .
 - **Container tests** (`*.containers.test.ts`) only run with `CONTAINERS=1`. They start `postgres:17-alpine`, `mysql:8.4` and `mongo:8` with the docker CLI on random ports, run the blocks against them, and remove the containers afterwards. They cover migrating twice, dry runs, save and load round trips, concurrent saves to one thread, and the runs table.
 
 Icons live in `icons/` (see `icons/NOTICE.md`: Tabler glyphs on a lime badge, and the Fluxify logo for the scope folder). Add a block with `bun x fluxify-cli blocks create <folder>/<name>`. Only blocks listed in `src/index.ts` ship. Code shared by two or more blocks lives in `src/lib`.
+
+## Docs
+
+The user docs live in `docs/` (VitePress, the same theme as the Fluxify docs) and are published at https://fluxify-rest.github.io/ai/, with `llms.txt` and `llms-full.txt` for AI agents.
+
+```sh
+bun run docs:dev       # local preview with hot reload
+bun run docs:build     # writes docs/.vitepress/dist; fails on dead links
+bun run docs:preview   # serves the built site
+```
+
+Every page needs `title` and `description` frontmatter: they feed `llms.txt`, and a page without them prints a `[docs] ... has no title` warning. `.github/workflows/docs.yml` deploys to GitHub Pages on every push to `main` that touches the docs, and only runs in `Fluxify-rest/ai` (forks never deploy). Set the repo's Pages source to **GitHub Actions** once. VitePress is a dev dependency only: the plugin package ships `dist`, `icons` and `fluxify.json`, never the docs.
 
 ## Dependencies
 

@@ -1,4 +1,4 @@
-import { block, hint, param } from "@fluxify/sdk/blocks";
+import { block, handle, hint, param } from "@fluxify/sdk/blocks";
 import type { ModelMessage } from "ai";
 import type { MemoryRequest, RunRecord } from "../../lib/memory";
 import { errorMessage } from "../../lib/schema";
@@ -46,7 +46,7 @@ With an Agent:
 
 \`\`\`
 Agent (Prompt: js:input.body.message)
-  └─ memory → Memory (Database: main-db, Thread id: js:input.body.chatId)
+  └─ memory → Memory (Database: main-db, Thread id: js:getRequestBody().chatId)
 \`\`\`
 
 Around an LLM Call:
@@ -69,6 +69,10 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 - **Agent**: uses it through its Memory handle.
 - **LLM Call**: pair it with Load and Save.`,
 	permissions: { integrations: ["database"] },
+	handles: {
+		in: [handle.in("target", { position: "top" })],
+		out: [],
+	},
 	params: {
 		...storeParams,
 		operation: param.select({
@@ -110,7 +114,11 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 			description: "Code that returns { steps, usage, finishReason }, stored with Save runs",
 			visibleWhen: { operation: "save" },
 		}),
-		saveRuns: param.boolean({ label: "Save runs", default: false, visibleWhen: saving }),
+		saveRuns: param.boolean({
+			label: "Save runs",
+			default: false,
+			visibleWhen: saving,
+		}),
 		runsHint: hint(
 			"Save runs needs the runs table: run Memory Migration with **Include runs table** on first.",
 			{
@@ -128,7 +136,10 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 			);
 		const { dialect, db } = await openStore(ctx, p.database);
 		const tables = tableNames(p.tablePrefix);
-		const thread = { threadId: p.threadId, resourceId: p.resourceId || undefined };
+		const thread = {
+			threadId: p.threadId,
+			resourceId: p.resourceId || undefined,
+		};
 		try {
 			if (request.op === "load") {
 				const output: ModelMessage[] = await loadMessages(dialect, db, tables, {
