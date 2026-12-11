@@ -28,6 +28,7 @@ Everything [LLM Call](/blocks/llm-call#inputs) takes (AI integration, Model, Sys
 | **Tools** handle (bottom left) | No | | [Tool](/blocks/tool), [MCP Tools](/blocks/mcp-tools) and [Lazy Tools](/blocks/lazy-tools) blocks, as many as you like |
 | **Memory** handle (bottom right) | No | | A [Memory](/blocks/memory) block, or any chain that loads and saves messages |
 | **On step** handle (top right) | No | | A chain that runs after every step with the step's details |
+| **On approval** handle (right) | No | | A chain that runs when the run holds tool calls for approval, with `{ pending }`. See [Tool approval](#tool-approval) |
 | Context window (Settings tab) | No | `128000` | The model's context window in tokens. [Compaction](/concepts/compaction) thresholds are a share of it |
 | **Compaction** handle (top left) | No | | [Compactor](/blocks/compactor) and [Custom Compaction](/blocks/custom-compaction) blocks. Several run one after another, in handle order |
 
@@ -37,10 +38,12 @@ On the Settings tab, **Retries** only repeats a failed request. A whole run is n
 
 | Handle | When | Output |
 | :--- | :--- | :--- |
-| `success` | The run finished | `{ text, object, steps, usage, finishReason, response: { messages } }` |
-| `failure` | The model, the memory chain or the On step chain failed, or the run was stopped | The error message |
-| **Tools**, **Memory**, **On step**, **Compaction** | See [How it behaves](/blocks/agent#how-it-behaves) | |
+| `success` | The run finished | `{ status, text, object, steps, usage, finishReason, response: { messages } }` |
+| `success` | A tool call waits for approval | The same, with `status: "awaiting_approval"` and `pending` |
+| `failure` | The model, the memory chain or the On step or On approval chain failed, or the run was stopped | The error message |
+| **Tools**, **Memory**, **On step**, **On approval**, **Compaction** | See [How it behaves](/blocks/agent#how-it-behaves) | |
 
+- `status` is `done`, or `awaiting_approval` when a tool call is held. `pending` then lists the held calls: `{ approvalId, toolCallId, toolName, input }`.
 - `steps` lists every step: `{ stepNumber, text, toolCalls, toolResults, toolErrors, finishReason, usage }`, plus `compactions` when a compaction ran before it. See [Events and Transparency](/concepts/events#the-step).
 - `usage` adds up the tokens of all steps.
 - `object` is only there with object output.
@@ -91,11 +94,29 @@ One step of `steps`, where the model called a tool:
 - With object output, the last step's answer must match the schema. The run is not repeated when it does not, since tools may already have acted.
 - The trace shows one `invoke_agent` step, with a `chat <model>` step per model call and an `execute_tool <name>` step per tool call inside it, and a `compaction <strategy>` step before each model call when **Compaction** is wired. See [Tracing](/concepts/tracing).
 
+## Tool approval
+
+A [Tool](/blocks/tool#approval) or [MCP Tools](/blocks/mcp-tools#approval) block's **Approval** decides each call: run it, reject it, or hold it for a person.
+
+1. A rejected call does not run: the model gets it back as denied, with the reason, and goes on.
+2. A held call ends the run with `status: "awaiting_approval"` and `pending`. The other calls of that step still run. The held call is saved to **Memory** with the rest, then **On approval** runs with `{ pending }`: post it to Slack, send an email.
+3. A [Tool Approval](/blocks/tool-approval) block, usually on another route, saves the decision to the thread.
+4. The next run on the thread resumes: it runs the approved call, or tells the model it was rejected, and the model goes on. A prompt sent with that run goes to the model after the call's result, and is saved in that order.
+
+- While a call waits, every run on the thread returns `awaiting_approval` with `pending`, zero `usage` and `finishReason: "other"`. It does not call the model or save anything, so new chat messages cannot get past a pending approval. It runs **On approval** again: a reminder, and a retry when the first notice failed.
+- The check sees only what **Memory** loads. Load enough for the held step (its tool call and the results next to it): with a very small **Last messages** or **Token budget** the held call can fall outside the window, and the run goes ahead without it.
+- Only decisions loaded from **Memory** count. Approval parts in **Messages** are dropped, so a caller cannot approve its own call.
+- A call a person approved runs even if the tool's condition would decide otherwise now.
+- A tool with **Approval** and no **Memory** wired fails the run before the first step.
+- A failing **On approval** chain fails the run; the held call is already saved, and the next run on the thread notifies again.
+- The tool's `execute_tool` step records `fluxify.tool.approval` and `fluxify.tool.approval.reason`. A held or rejected call gets one too, though it never ran. See [Tracing](/concepts/tracing#execute-tool-name).
+
 ## Related blocks
 
 - [Tool](/blocks/tool): one tool, made of your own blocks.
 - [MCP Tools](/blocks/mcp-tools): the tools of a remote MCP server.
 - [Lazy Tools](/blocks/lazy-tools): tools the model searches for and loads when it needs them.
+- [Tool Approval](/blocks/tool-approval): answers a call the run held.
 - [Memory](/blocks/memory): keeps the conversation in your database.
 - [Compactor](/blocks/compactor) and [Custom Compaction](/blocks/custom-compaction): keep a long conversation inside the context window.
 - [LLM Call](/blocks/llm-call): one model call, no tools.

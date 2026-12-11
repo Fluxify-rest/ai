@@ -60,6 +60,8 @@ A failed model or tool call is marked as failed, with its error.
 | `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` | Only with **Record content in traces**: the arguments and the result |
 | `fluxify.tools.found` | `search_tools` only: how many tools matched |
 | `fluxify.tools.loaded`, `fluxify.tools.unknown` | `load_tools` only: the names loaded, and the names that are no tool |
+| `fluxify.tool.approval` | A tool with **Approval** only: `approved`, `rejected` or `held`. A held or rejected call gets this step too, though it never ran |
+| `fluxify.tool.approval.reason` | Who decided: the [Tool Approval](/blocks/tool-approval) block's reason, or the rule (`approval: always`, `approval condition`) |
 
 ### `auto_load_tool <name>`
 

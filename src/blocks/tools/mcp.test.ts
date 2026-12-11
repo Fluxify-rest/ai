@@ -95,3 +95,9 @@ it("gives an Agent tools it can call", async () => {
 		{ toolName: "search", output: 'found {"q":"sso"}' },
 	]);
 });
+
+it("gives every tool of the server the same approval", async () => {
+	const { r, list } = await tools({ approval: "always" });
+	expect(list.map((t) => t.approval)).toEqual(["always", "always"]);
+	r.end();
+});

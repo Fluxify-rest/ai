@@ -21,6 +21,8 @@ Gives an [Agent](/blocks/agent) one tool. The chain wired to **Execute** is what
 | Description | No | | Tells the model what the tool does and when to use it |
 | Input schema | No | An object with no fields | A JSON Schema of the arguments the model passes |
 | Timeout (ms) | No | `30000` | How long the agent waits for the chain. `0` waits as long as it takes |
+| Approval | No | `never` | `never`, `always` or `condition`. See [Approval](#approval) |
+| Approval condition | With `condition` | | Code that returns a function `(input, toolName) => "approve" \| "reject" \| "hold"` |
 
 ## Outputs
 
@@ -49,8 +51,30 @@ A good **Description** says when to use the tool, not only what it does: `Looks 
 - The agent may call the same tool several times in one step. They run at the same time unless the Agent's **Parallel tool calls** is off.
 - Each call shows in the trace as an `execute_tool <name>` step. See [Tracing](/concepts/tracing).
 
+## Approval
+
+**Approval** decides, for each call the model makes, whether it runs right away:
+
+| Approval | What happens to a call |
+| :--- | :--- |
+| `never` | It runs. The default |
+| `always` | It is held until a [Tool Approval](/blocks/tool-approval) block answers it |
+| `condition` | **Approval condition** decides: `approve` runs it, `reject` tells the model it was denied, `hold` waits for Tool Approval |
+
+**Approval condition** is code that returns a function. It gets the model's arguments and the tool's name, and returns `"approve"`, `"reject"` or `"hold"`. Auto-approve small refunds and hold the rest:
+
+```js
+return (input) => (input.amount < 50 ? "approve" : "hold")
+```
+
+- A held call ends the Agent's run with `status: "awaiting_approval"`. See [Agent](/blocks/agent#tool-approval) for how the run resumes.
+- The Agent needs a [Memory](/blocks/memory) block: a held call waits in the thread. A tool with **Approval** and no Memory fails the run before the first step.
+- A condition that throws, or returns anything else, fails the run.
+- The call's `execute_tool` step records the decision. See [Tracing](/concepts/tracing#execute-tool-name).
+
 ## Related blocks
 
 - [Agent](/blocks/agent): calls the tools wired to it.
 - [MCP Tools](/blocks/mcp-tools): all the tools of a remote MCP server at once.
+- [Tool Approval](/blocks/tool-approval): answers a held call.
 - **Trigger Workflow** (built into Fluxify): run a workflow from the tool's chain.

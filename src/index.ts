@@ -5,6 +5,7 @@ import customCompaction from "./blocks/compaction/custom";
 import llmCall from "./blocks/llm/call";
 import memory from "./blocks/memory/memory";
 import memoryMigration from "./blocks/memory/migration";
+import toolApproval from "./blocks/tools/approval";
 import lazyTools from "./blocks/tools/lazy";
 import mcpTools from "./blocks/tools/mcp";
 import tool from "./blocks/tools/tool";
@@ -24,6 +25,7 @@ export default plugin({
 		tool,
 		mcpTools,
 		lazyTools,
+		toolApproval,
 		compactor,
 		customCompaction,
 		memory,

@@ -4,11 +4,19 @@ import {
 	isStepCount,
 	type ModelMessage,
 	type PrepareStepFunction,
+	type SingleToolApprovalFunction,
 	type StepResult,
 	type ToolSet,
 	tool,
 } from "ai";
 import { type CompactionEvent, isStrategy, pipeline, type Strategy } from "../../compaction";
+import {
+	answersLast,
+	approvalState,
+	type Decision,
+	decide,
+	stripApprovals,
+} from "../../lib/approval";
 import type { MemoryRequest, StepEvent } from "../../lib/memory";
 import { callModel, inputMessages, modelParams } from "../../lib/model";
 import { errorMessage, validatedSchema } from "../../lib/schema";
@@ -65,16 +73,19 @@ Everything **LLM Call** takes (AI integration, Model, System prompt, Prompt, Mes
 | **Tools** (bottom left) | No | | **Tool**, **MCP Tools** and **Lazy Tools** blocks, as many as you like |
 | **Memory** (bottom right) | No | | A **Memory** block, or any chain that loads and saves messages |
 | **On step** (top right) | No | | A chain that runs after every step with the step's details |
+| **On approval** (right) | No | | A chain that runs when the run holds calls for approval, with \`{ pending }\`: notify someone |
 | Context window (Settings tab) | No | \`128000\` | The model's context window in tokens. Compaction thresholds are a share of it |
 | **Compaction** (top left) | No | | **Compactor** and **Custom Compaction** blocks. Several run one after another, in handle order |
 
 ## Outputs
 | Handle | When | Output |
 | :--- | :--- | :--- |
-| \`success\` | The run finished | \`{ text, object, steps, usage, finishReason, response: { messages } }\` |
-| \`failure\` | The model, the memory chain or the On step chain failed, or the run was stopped | The error message |
-| **Tools**, **Memory**, **On step**, **Compaction** | See How it behaves | |
+| \`success\` | The run finished | \`{ status, text, object, steps, usage, finishReason, response: { messages } }\` |
+| \`success\` | A tool call waits for approval | The same, with \`status: "awaiting_approval"\` and \`pending\` |
+| \`failure\` | The model, the memory chain or the On step or On approval chain failed, or the run was stopped | The error message |
+| **Tools**, **Memory**, **On step**, **On approval**, **Compaction** | See How it behaves | |
 
+- \`status\` is \`done\`, or \`awaiting_approval\` when a call is held. \`pending\` lists the held calls: \`{ approvalId, toolCallId, toolName, input }\`.
 - \`steps\` lists every step: \`{ stepNumber, text, toolCalls, toolResults, toolErrors, finishReason, usage }\`, plus \`compactions\` when a compaction ran before it.
 - \`usage\` adds up the tokens of all steps.
 - \`object\` is only there with object output.
@@ -107,10 +118,21 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 - With object output, the last step's answer must match the schema. The run is not repeated when it does not, since tools may already have acted.
 - The trace shows one \`invoke_agent\` step, with a \`chat <model>\` step per model call and an \`execute_tool <name>\` step per tool call inside it, and a \`compaction <strategy>\` step before each model call when **Compaction** is wired.
 
+## Tool approval
+- A tool's **Approval** decides each call: run it, reject it (the model is told), or hold it.
+- A held call ends the run with \`status: "awaiting_approval"\`. The call is saved to **Memory**, then **On approval** runs with \`{ pending }\`.
+- A **Tool Approval** block answers it. The next run on the thread runs the approved call, or tells the model it was rejected, then goes on. A prompt sent with it goes to the model after the call's result.
+- While a call waits, a run on the thread returns \`awaiting_approval\` with \`pending\` and does not call the model or save anything. It runs **On approval** again, so a failed notice is retried.
+- The check sees only what **Memory** loads: load enough for the held step, or the held call can fall outside the window.
+- Only answers saved in **Memory** count: approval parts in **Messages** are dropped, so a caller cannot approve its own call.
+- A tool with **Approval** and no **Memory** wired fails the run before the first step.
+- The tool's \`execute_tool\` step records \`fluxify.tool.approval\` (\`approved\`, \`rejected\` or \`held\`) and \`fluxify.tool.approval.reason\`: the Tool Approval block's reason, or the rule.
+
 ## Related blocks
 - **Tool**: one tool, made of your own blocks.
 - **MCP Tools**: the tools of a remote MCP server.
 - **Lazy Tools**: tools the model searches for and loads when it needs them.
+- **Tool Approval**: answers a call the run held.
 - **Memory**: keeps the conversation in your database.
 - **Compactor** and **Custom Compaction**: keep a long conversation inside the context window.
 - **LLM Call**: one model call, no tools.`,
@@ -165,6 +187,7 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 			handle.body("tools", "bottom-left", { allowMultiple: true }),
 			handle.body("memory", "bottom-right"),
 			handle.body("onStep", "top-right"),
+			handle.body("onApproval", "right"),
 			handle.body("compaction", "top-left", { allowMultiple: true }),
 		],
 	},
@@ -173,16 +196,51 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 		const { tools: found, groups } = flattenTools(await executeHandle("tools"), (m) =>
 			ctx.vars.logger.logWarn(m),
 		);
+		// the approval decision of each call this run, for its execute_tool span
+		const decisions = new Map<string, Decision>();
+		/** a held or rejected call never runs: its span says so */
+		const decisionSpan = (name: string, toolCallId: string, input: unknown, approval: Decision) =>
+			toolSpan(
+				ctx,
+				found.find((t) => t.name === name) ?? { name },
+				{ toolCallId, input, approval },
+				p.recordContent,
+				async () => undefined,
+			);
 		const tools: ToolSet = {};
-		for (const t of found)
+		const toolApproval: Record<
+			string,
+			SingleToolApprovalFunction<unknown, unknown, Record<string, unknown>>
+		> = {};
+		for (const t of found) {
 			tools[t.name] = tool({
 				description: t.description,
 				inputSchema: validatedSchema(t.inputSchema, `the input schema of tool '${t.name}'`),
 				execute: (input, { toolCallId, abortSignal }) =>
-					toolSpan(ctx, t, { toolCallId, input }, p.recordContent, () =>
-						t.call(input, abortSignal),
+					toolSpan(
+						ctx,
+						t,
+						{ toolCallId, input, approval: decisions.get(toolCallId) },
+						p.recordContent,
+						() => t.call(input, abortSignal),
 					),
 			});
+			const approval = t.approval;
+			if (!approval) continue;
+			const reason = approval === "always" ? "approval: always" : "approval condition";
+			toolApproval[t.name] = async (input, { toolCallId }) => {
+				// the SDK asks again before running a call a person approved: their decision stands
+				if (decisions.has(toolCallId)) return "user-approval";
+				const d = await decide(approval, input, t.name);
+				if (d === "approve") {
+					decisions.set(toolCallId, { decision: "approved", reason });
+					return { type: "approved", reason };
+				}
+				const decision: Decision = { decision: d === "hold" ? "held" : "rejected", reason };
+				await decisionSpan(t.name, toolCallId, input, decision);
+				return d === "hold" ? "user-approval" : { type: "denied", reason };
+			};
+		}
 		// many strategies run as a pipeline, in handle order
 		const strategies: Strategy[] = [];
 		for (const s of await executeHandle("compaction")) {
@@ -194,24 +252,55 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 		const history = await executeHandle("memory", { op: "load" } satisfies MemoryRequest);
 		if (history !== undefined && !Array.isArray(history))
 			throw new Error('the memory chain must return a list of messages for { op: "load" }');
-		const input = inputMessages(p);
+		const gated = found.find((t) => t.approval);
+		if (gated && history === undefined)
+			throw new Error(
+				`${gated.source} has Approval set: a held call waits in the thread, so wire a Memory block to the Agent`,
+			);
+		// only responses loaded from Memory may answer an approval
+		const input = stripApprovals(inputMessages(p));
+		const approvals = history ? approvalState(history) : undefined;
+		// a pending approval blocks the thread: no model call, nothing saved
+		if (approvals?.pending.length) {
+			// again on every blocked run: a reminder, and a retry when the first notice failed
+			await executeHandle("onApproval", { pending: approvals.pending });
+			return {
+				output: {
+					status: "awaiting_approval",
+					pending: approvals.pending,
+					text: "",
+					steps: [],
+					usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+					finishReason: "other",
+					response: { messages: [] },
+				},
+				handle: "success",
+			};
+		}
+		// resuming: the SDK runs approved calls before the first step; the new input goes after them
+		const answered = approvals?.answered ?? [];
+		for (const a of answered) {
+			const approval: Decision = {
+				decision: a.response.approved ? "approved" : "rejected",
+				...(typeof a.response.reason === "string" && { reason: a.response.reason }),
+			};
+			if (approval.decision === "approved") decisions.set(a.toolCallId, approval);
+			else await decisionSpan(a.toolName, a.toolCallId, a.input, approval);
+		}
+		const past = answered.length ? answersLast(history ?? [], answered) : (history ?? []);
+		const resumeInput = answered.length && input.length ? input : undefined;
 		const lazy = groups.length
-			? lazySupport(
-					ctx,
-					p.recordContent,
-					tools,
-					found,
-					groups,
-					[...(history ?? []), ...input],
-					p.maxLoaded,
-				)
+			? lazySupport(ctx, p.recordContent, tools, found, groups, [...past, ...input], p.maxLoaded)
 			: undefined;
 		// before each step: compaction, then the tools the step may call
 		let state: unknown;
 		let persist: ModelMessage[] | undefined;
 		const compactions: CompactionEvent[] = [];
-		const prepareStep: PrepareStepFunction<ToolSet> = async ({ messages, steps, model }) => {
-			let compacted: ModelMessage[] | undefined;
+		const prepareStep: PrepareStepFunction<ToolSet> = async ({ steps, model, ...step }) => {
+			// the SDK keeps sending a step's messages from then on
+			const messages =
+				resumeInput && !steps.length ? [...step.messages, ...resumeInput] : step.messages;
+			let compacted = messages !== step.messages ? messages : undefined;
 			if (strategy) {
 				const r = await tracedCompaction(ctx, strategy, {
 					messages,
@@ -224,7 +313,6 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 				state = r.state;
 				persist = r.persist ?? persist;
 				if (r.event) compactions.push(r.event);
-				// the SDK keeps sending these from now on
 				if (r.messages !== messages) compacted = r.messages;
 			}
 			// add only, in load order: the tool list a provider caches only gets longer
@@ -242,7 +330,7 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 			"invoke_agent",
 			async (span) => {
 				const r = await callModel(ctx, p, {
-					messages: [...(history ?? []), ...input],
+					messages: resumeInput ? past : [...past, ...input],
 					tools,
 					toolChoice: p.toolChoice,
 					stopWhen: [
@@ -257,8 +345,9 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 						},
 					}),
 					signal: stop.signal,
-					...((lazy || strategy) && { prepareStep }),
+					...((lazy || strategy || resumeInput) && { prepareStep }),
 					...(lazy && { repairToolCall: lazy.repair }),
+					...(Object.keys(toolApproval).length && { toolApproval }),
 					onStepEnd: async (s) => {
 						const event = stepEvent(s);
 						if (compactions.length) event.compactions = compactions.splice(0);
@@ -288,17 +377,25 @@ Entrypoint → Agent (Prompt: js:input.body.message, SSE handle: js:input.sse)
 		);
 
 		const run = { steps, usage: r.usage, finishReason: r.finishReason };
+		// saved in the order the model saw them: a resume's tool results come before the new input
+		const lead = resumeInput ? r.messages.findIndex((m) => m.role !== "tool") : 0;
+		const at = lead < 0 ? r.messages.length : lead;
 		if (history !== undefined) {
 			const save: MemoryRequest = {
 				op: "save",
-				messages: [...input, ...r.messages],
+				messages: [...r.messages.slice(0, at), ...input, ...r.messages.slice(at)],
 				run,
 				...(persist && { persist }),
 			};
 			await executeHandle("memory", save);
 		}
+		const pending = approvalState(r.messages).pending;
+		// after the save, so whoever it notifies can answer at once
+		if (pending.length) await executeHandle("onApproval", { pending });
 		return {
 			output: {
+				status: pending.length ? "awaiting_approval" : "done",
+				...(pending.length && { pending }),
 				text: r.text,
 				...(p.outputMode === "object" && { object: r.object }),
 				...run,

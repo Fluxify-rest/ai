@@ -2,6 +2,7 @@ import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provide
 import type { BlockContext } from "@fluxify/sdk/blocks";
 import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
 import { type CompactionInput, runCompaction, type Strategy } from "../compaction";
+import type { Decision } from "./approval";
 
 // Span names and attributes follow the OpenTelemetry GenAI semantic conventions.
 // Prompts, answers, tool arguments and results are only recorded with `record`.
@@ -116,11 +117,14 @@ export function tracedModel(
 	return wrapLanguageModel({ model, middleware });
 }
 
-/** runs one tool call in an `execute_tool <name>` span; `attributes` adds what the result says */
+/**
+ * runs one tool call in an `execute_tool <name>` span; `attributes` adds what the
+ * result says. A held or rejected call gets a span too, but has no result.
+ */
 export function toolSpan<T>(
 	ctx: BlockContext,
 	tool: { name: string; description?: string },
-	call: { toolCallId: string; input: unknown },
+	call: { toolCallId: string; input: unknown; approval?: Decision },
 	record: boolean,
 	fn: () => Promise<T>,
 	attributes?: (result: T) => Attrs,
@@ -130,7 +134,8 @@ export function toolSpan<T>(
 		async (span) => {
 			const result = await fn();
 			if (attributes) span.setAttributes(clean(attributes(result)));
-			if (record) span.setAttributes({ "gen_ai.tool.call.result": json(result) ?? "null" });
+			if (record && (call.approval?.decision ?? "approved") === "approved")
+				span.setAttributes({ "gen_ai.tool.call.result": json(result) ?? "null" });
 			return result;
 		},
 		{
@@ -141,6 +146,8 @@ export function toolSpan<T>(
 				"gen_ai.tool.description": tool.description || undefined,
 				"gen_ai.tool.call.id": call.toolCallId,
 				...(record && { "gen_ai.tool.call.arguments": json(call.input) }),
+				"fluxify.tool.approval": call.approval?.decision,
+				"fluxify.tool.approval.reason": call.approval?.reason,
 			}),
 		},
 	);

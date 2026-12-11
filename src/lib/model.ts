@@ -80,6 +80,7 @@ type Extra = {
 	onStepEnd?: (step: StepResult<ToolSet>) => Promise<void>;
 	prepareStep?: Parameters<typeof generateText<ToolSet>>[0]["prepareStep"];
 	repairToolCall?: Parameters<typeof generateText<ToolSet>>[0]["repairToolCall"];
+	toolApproval?: Parameters<typeof generateText<ToolSet>>[0]["toolApproval"];
 	signal?: AbortSignal;
 };
 
@@ -110,6 +111,7 @@ export async function callModel(ctx: BlockContext, p: ModelValues, extra: Extra)
 		onStepEnd: extra.onStepEnd,
 		prepareStep: extra.prepareStep,
 		repairToolCall: extra.repairToolCall,
+		toolApproval: extra.toolApproval,
 		temperature: p.temperature,
 		maxOutputTokens: p.maxTokens,
 		topP: p.topP,

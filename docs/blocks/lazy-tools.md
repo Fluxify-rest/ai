@@ -54,6 +54,7 @@ From the next step on, `crm_contacts_create` is sent with the other tools.
 - With a Lazy Tools block wired, the Agent adds two tools: `search_tools(query, prefix?)` and `load_tools(names)`. Without one, neither exists.
 - `search_tools` matches the words of the query against tool names, descriptions and group prefixes, best matches first. It lists the groups (under `prefix`, when given) with how many tools each has, and up to 20 tools. An empty query lists every tool.
 - `load_tools` returns `{ loaded, unknown }`. Loaded tools are callable from the next step on. Past the Agent's **Max loaded tools** in one run, the rest come back as `notLoaded` with a `reason`.
+- Each tool keeps the **Approval** of its own [Tool](/blocks/tool#approval) or [MCP Tools](/blocks/mcp-tools#approval) block.
 - A call to a lazy tool that was not loaded yet loads it and runs it in the same step.
 - Tools loaded earlier in the conversation stay loaded: the Agent finds the `load_tools` calls and the lazy tools called in the history, so a conversation kept with [Memory](/blocks/memory) keeps its tools.
 - Loaded tools are only ever added, in load order, after the eager ones. The tool list a provider caches only gets longer.

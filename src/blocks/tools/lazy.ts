@@ -40,6 +40,7 @@ Agent ── tools → Tool (get_order)                          always sent
 - Tools loaded earlier in the conversation stay loaded: the Agent finds them in the history.
 - Nested prefixes join with \`_\`. Every full name must use letters, digits, \`_\` and \`-\` and be at most 64 characters, and no two tools may share a name. The Agent checks this before the first step.
 - The Agent's **Max loaded tools** caps how many tools one run loads.
+- Each tool keeps the **Approval** of its own Tool or MCP Tools block.
 
 ## Related blocks
 - **Agent**: searches and loads the tools.
