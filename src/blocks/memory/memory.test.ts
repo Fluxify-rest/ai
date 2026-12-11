@@ -356,3 +356,10 @@ it("flags summaries on MongoDB and loads from the latest one", async () => {
 	expect((await load()).output).toEqual([summary, user("3"), reply("4")]);
 	expect((await load({ fromSummary: false })).output).toHaveLength(5);
 });
+
+it("goes on through source when it runs on its own", async () => {
+	const { ctx } = sqlDb("PostgreSQL");
+	const r = await runBlock(memory, { params: params({ operation: "load" }), ctx });
+	expect(r.handle).toBe("source");
+	expect(r.output).toEqual([]);
+});

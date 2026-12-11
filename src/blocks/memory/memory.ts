@@ -75,7 +75,7 @@ Memory (load) → LLM Call (Messages: return input, Prompt: …) → Memory (sav
 	permissions: { integrations: ["database"] },
 	handles: {
 		in: [handle.in("target", { position: "top" })],
-		out: [],
+		out: [handle.out("source")],
 	},
 	params: {
 		...storeParams,
