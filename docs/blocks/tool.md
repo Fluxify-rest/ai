@@ -67,7 +67,7 @@ A good **Description** says when to use the tool, not only what it does: `Looks 
 return (input) => (input.amount < 50 ? "approve" : "hold")
 ```
 
-- A held call ends the Agent's run with `status: "awaiting_approval"`. See [Agent](/blocks/agent#tool-approval) for how the run resumes.
+- A held call ends the Agent's run with `status: "awaiting_approval"`. See [Agent](/blocks/agent#tool-approval) for how the run resumes, and the [Tool Approval walkthrough](/concepts/tool-approval) for the whole setup.
 - The Agent needs a [Memory](/blocks/memory) block: a held call waits in the thread. A tool with **Approval** and no Memory fails the run before the first step.
 - A condition that throws, or returns anything else, fails the run.
 - The call's `execute_tool` step records the decision. See [Tracing](/concepts/tracing#execute-tool-name).

@@ -54,7 +54,7 @@ return (input, toolName) =>
   toolName === "gh_delete_repo" ? "reject" : toolName.startsWith("gh_create") ? "hold" : "approve"
 ```
 
-A held call waits for a [Tool Approval](/blocks/tool-approval) block, and the Agent needs a [Memory](/blocks/memory) block.
+A held call waits for a [Tool Approval](/blocks/tool-approval) block, and the Agent needs a [Memory](/blocks/memory) block. The [Tool Approval walkthrough](/concepts/tool-approval) shows the whole setup.
 
 ## Related blocks
 

@@ -48,7 +48,7 @@ Entrypoint (POST /approve) → Tool Approval (Thread id: js:input.body.chatId, A
 - The approval must be waiting in the thread: an unknown id, or one already answered, fails the block and saves nothing.
 - It looks for the approval in the thread's last 100 messages.
 - When two decisions for one approval are saved at once, the first one counts.
-- It only saves the decision. The call runs, or is rejected, on the next Agent run on the thread, with the same tools and Memory. A new prompt on that run goes to the model after the call's result.
+- It only saves the decision and does not start the Agent: chain an Agent after it, or let the next chat message resume the thread. The call runs, or is rejected, on the next Agent run on the thread, with the same tools and Memory. A new prompt on that run goes to the model after the call's result.
 - The Agent waits until every call it held is answered.
 
 ## Related blocks

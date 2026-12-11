@@ -96,12 +96,12 @@ One step of `steps`, where the model called a tool:
 
 ## Tool approval
 
-A [Tool](/blocks/tool#approval) or [MCP Tools](/blocks/mcp-tools#approval) block's **Approval** decides each call: run it, reject it, or hold it for a person.
+A [Tool](/blocks/tool#approval) or [MCP Tools](/blocks/mcp-tools#approval) block's **Approval** decides each call: run it, reject it, or hold it for a person. The [Tool Approval walkthrough](/concepts/tool-approval) shows the whole setup, with the routes.
 
 1. A rejected call does not run: the model gets it back as denied, with the reason, and goes on.
 2. A held call ends the run with `status: "awaiting_approval"` and `pending`. The other calls of that step still run. The held call is saved to **Memory** with the rest, then **On approval** runs with `{ pending }`: post it to Slack, send an email.
 3. A [Tool Approval](/blocks/tool-approval) block, usually on another route, saves the decision to the thread.
-4. The next run on the thread resumes: it runs the approved call, or tells the model it was rejected, and the model goes on. A prompt sent with that run goes to the model after the call's result, and is saved in that order.
+4. The next run on the thread resumes. Nothing starts it for you: chain an Agent after the Tool Approval block, or let the next chat message do it. It runs the approved call, or tells the model it was rejected, and the model goes on. A prompt sent with that run goes to the model after the call's result, and is saved in that order.
 
 - While a call waits, every run on the thread returns `awaiting_approval` with `pending`, zero `usage` and `finishReason: "other"`. It does not call the model or save anything, so new chat messages cannot get past a pending approval. It runs **On approval** again: a reminder, and a retry when the first notice failed.
 - The check sees only what **Memory** loads. Load enough for the held step (its tool call and the results next to it): with a very small **Last messages** or **Token budget** the held call can fall outside the window, and the run goes ahead without it.
